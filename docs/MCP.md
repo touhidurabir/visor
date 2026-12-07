@@ -140,6 +140,8 @@ When a change needs your answer, Visor comes forward with the question, for exam
 ## What AI tools never get
 
 - `supervisord.conf` itself. Only program configs in the include folder can change.
+- **Doctor's fixes.** `diagnose` says what's wrong and which commands help, and Visor fixes nothing for an AI tool.
+- **Your administrator password window.** On Linux, when only the administrator can write the config folder, an AI tool can't save there. It's told to ask you to save it in Visor.
 - **Stop all** and **Restart all**, restarting or shutting down supervisord, and clearing logs.
 - Passwords, Visor's settings, and adding or editing servers.
 
