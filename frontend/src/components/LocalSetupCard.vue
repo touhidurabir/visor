@@ -18,7 +18,8 @@ import { hereName, platform } from '../lib/platform'
 </template>
 
 <style scoped>
-.local { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 18px; }
+.local { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); }
+.meta { color: var(--ink3); font-size: 12.5px; }
 .words { display: flex; flex: 1 1 260px; flex-direction: column; gap: 1px; }
 h2 { margin: 0; font-size: 14px; font-weight: 600; }
 </style>

@@ -221,6 +221,9 @@ function openSettings() {
             <p class="lede">{{ words.lede }}</p>
           </div>
 
+          <!-- First launch: before the checks, so the default window shows it without scrolling. -->
+          <DoctorServers v-if="firstRun && offersServers(situation)" first-run />
+
           <ol class="card checks" aria-label="What Visor checked">
             <li v-for="(st, i) in steps" :key="st.ID" class="step" :data-status="st.Status">
               <span :class="['mark', `m-${stepLook(st.Status).tone}`, `d-${i}`]" aria-hidden="true">{{ stepLook(st.Status).glyph }}</span>
@@ -417,7 +420,7 @@ function openSettings() {
             </template>
           </section>
 
-          <DoctorServers v-if="offersServers(situation)" :first-run="firstRun" />
+          <DoctorServers v-if="!firstRun && offersServers(situation)" />
         </div>
       </div>
     </div>

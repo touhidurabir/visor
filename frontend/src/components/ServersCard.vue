@@ -144,7 +144,7 @@ const status = (s: SavedServerView): [string, string] => (isOpen(s) ? (STATUS[co
           <span :class="['chip', tagOf(s.Server.tag).cls]">{{ tagOf(s.Server.tag).chip }}</span>
           <span v-if="s.Unsaved" class="badge b-idle" title="Connected without saving: it is forgotten when its tab closes">Not saved</span>
         </span>
-        <span class="mono addr">{{ serverAddress(s.Server) }}</span>
+        <span class="mono addr" :title="serverAddress(s.Server)">{{ serverAddress(s.Server) }}</span>
         <span class="opts"><span v-for="o in options(s)" :key="o" class="badge b-idle">{{ o }}</span></span>
         <span class="act">
           <span :class="status(s)[1]" data-testid="server-status" :title="reconnecting(s) ? 'The connection dropped. Visor keeps trying to reconnect.' : undefined">{{ status(s)[0] }}</span>
@@ -169,7 +169,9 @@ const status = (s: SavedServerView): [string, string] => (isOpen(s) ? (STATUS[co
 </template>
 
 <style scoped>
-.servers { margin-bottom: 16px; max-width: 860px; }
+.servers { max-width: 860px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); }
+.muted { color: var(--ink2); }
+.meta { color: var(--ink3); font-size: 12.5px; }
 @container (min-width: 1000px) { .servers { max-width: none; } }
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 18px 8px; }
 .head .card-title { margin: 0; }
@@ -179,8 +181,9 @@ const status = (s: SavedServerView): [string, string] => (isOpen(s) ? (STATUS[co
 .th-row { padding-top: 8px; padding-bottom: 8px; }
 .th { font-size: 12px; font-weight: 600; color: var(--ink3); }
 .end { text-align: right; }
-.nm { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.nm strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The tag goes under a name it would cut short. */
+.nm { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.nm strong { max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; font-size: 11px; font-weight: 700; letter-spacing: .02em; flex: none; }
 .addr { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
 .opts { display: flex; flex-wrap: wrap; gap: 4px; }

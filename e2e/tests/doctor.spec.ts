@@ -77,6 +77,9 @@ test.describe('Doctor', () => {
       const errors = collectErrors(page)
       await page.goto(visor.url + '/#/')
       await expect(page.getByRole('heading', { name: 'Only using remote servers?' })).toBeVisible({ timeout: 15_000 })
+      // In the window's default size the way out shows without scrolling.
+      await page.setViewportSize({ width: 1000, height: 640 })
+      await expect(page.getByRole('button', { name: 'Connect to a server…' })).toBeInViewport({ ratio: 1 })
       await page.waitForTimeout(8_000) // long enough for the stopped supervisord to have opened an issue
       await page.getByRole('button', { name: 'Connect to a server…' }).click()
       await expect(page.getByRole('heading', { level: 1, name: 'Remote servers' })).toBeVisible({ timeout: 15_000 })

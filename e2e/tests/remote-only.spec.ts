@@ -53,11 +53,19 @@ test.describe('remote servers only', () => {
 
   test('a relaunch opens on Remote servers and connects to nothing by itself', async ({ page }) => {
     await visor.stop()
+    const file = `${SANDBOX}/doctor-remote-only/state/servers.json`
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+    saved.servers[0].tag = 'production' // the widest tag
+    fs.writeFileSync(file, JSON.stringify(saved))
     visor = await launch(true)
     await page.goto(visor.url + '/#/')
     await expect(page).toHaveURL(/#\/servers$/, { timeout: 15_000 })
     await expect(page.locator(`[data-server="${NAME}"]`).getByTestId('server-status')).toHaveText('Not open')
     await expect(tabs(page)).toHaveCount(1)
+    // In the window's default size its name is whole (the tag goes under it).
+    await page.setViewportSize({ width: 1000, height: 640 })
+    const cut = await page.locator(`[data-server="${NAME}"] strong`).evaluate((e) => e.scrollWidth > e.clientWidth)
+    expect(cut).toBe(false)
   })
 
   test('an unknown server in the address connects nothing', async ({ page }) => {
