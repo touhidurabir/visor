@@ -1,26 +1,14 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
-import { collectErrors, downConfig, standInBrew, startVisor, stopSupervisord, WORDS } from './helpers'
+import { expect, test } from '@playwright/test'
+import { collectErrors, downConfig, shot, standInBrew, startVisor, stopSupervisord, WORDS } from './helpers'
 
 // Doctor does the fix itself on a Mac, without a password. Homebrew is a
 // stand-in (e2e/scripts/brew); the supervisord it starts is a real one, in
 // the sandbox.
 
 const mac = WORDS.darwin
-const shots = process.env.VISOR_SHOTS // a folder to keep pictures in, for the design canvas
-
-async function shot(page: Page, name: string) {
-  if (!shots) return
-  fs.mkdirSync(shots, { recursive: true })
-  for (const scheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
-    await page.screenshot({ path: path.join(shots, `${name}-${scheme}.png`) })
-  }
-  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
-}
-
 /** A process that runs a configured program without a supervisord, as a killed one leaves it. */
 function leaveRunning(conf: string, program: string): number {
   const dir = path.dirname(conf)

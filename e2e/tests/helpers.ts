@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
@@ -319,6 +319,32 @@ export function standInBrew(name: string): { prefix: string; conf: string; env: 
   fs.copyFileSync(path.join(ROOT, 'e2e/scripts/brew'), path.join(prefix, 'bin/brew'))
   fs.chmodSync(path.join(prefix, 'bin/brew'), 0o755)
   return { prefix, conf: path.join(prefix, 'etc/supervisord.conf'), env: { VISOR_TEST_BREW: prefix } }
+}
+
+/** Keeps pictures of a page, light and dark, in VISOR_SHOTS (for the design canvas); without it, nothing. */
+export async function shot(page: Page, name: string) {
+  const dir = process.env.VISOR_SHOTS
+  if (!dir) return
+  fs.mkdirSync(dir, { recursive: true })
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
+    await page.screenshot({ path: path.join(dir, `${name}-${scheme}.png`) })
+  }
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+}
+
+/**
+ * Starts a supervisord on conf and shuts its socket, as the one of root's is
+ * shut: Visor is told "permission denied". The stand-in administrator
+ * (VISOR_TEST_ADMIN) treats it as root's.
+ */
+export async function startClosed(conf: string) {
+  const r = spawnSync('supervisord', ['-c', conf], { encoding: 'utf8' })
+  expect(r.status, r.stdout + r.stderr).toBe(0)
+  const sock = path.join(path.dirname(conf), 's.sock')
+  await expect.poll(() => fs.existsSync(sock)).toBe(true)
+  await expect.poll(() => fs.existsSync(path.join(path.dirname(conf), 'supervisord.pid'))).toBe(true)
+  fs.chmodSync(sock, 0)
 }
 
 // --- MCP (M9) ---------------------------------------------------------------
