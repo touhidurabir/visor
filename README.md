@@ -68,7 +68,7 @@ See every process at a glance, start, stop and restart them, follow their logs, 
 
 ## Install
 
-Visor needs supervisord 4.x. On first launch it checks your setup and says how to fix anything missing. It never runs `sudo` or installs anything itself.
+Visor manages supervisord 4.x, on this computer, on Linux servers over SSH, or both. On first launch it checks this computer and says how to fix anything missing. If you only use remote servers, choose **Connect to a server…** there: supervisord isn’t needed on this computer. Visor never runs `sudo` or installs anything itself.
 
 Downloads are on the [Releases](https://github.com/touhidurabir/visor/releases) page. Each file has a `.sha256` beside it.
 
