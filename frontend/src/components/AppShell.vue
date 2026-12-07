@@ -79,7 +79,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 const name = computed(() => placeName(overview.value))
 const remote = computed(() => currentTab.value !== LOCAL)
 const color = computed(() => overview.value?.Host?.Color ?? '')
-const blocked = computed(() => remote.value && !!overview.value && !overview.value.Server.Reachable && overview.value.Server.Health !== 'unknown')
+const notSetUp = computed(() => !!overview.value?.Server.NotSetUp)
+const blocked = computed(() => notSetUp.value || (remote.value && !!overview.value && !overview.value.Server.Reachable && overview.value.Server.Health !== 'unknown'))
 const health = computed(() => overview.value?.Server.Health ?? 'unknown')
 const failing = computed(() => overview.value?.Stats.Failing ?? 0)
 const openIssues = computed(() => overview.value?.Stats.OpenIssues ?? 0)
@@ -92,7 +93,7 @@ const connection = computed(() => connectionBadge(connectionProblem(overview.val
   <div class="frame">
     <TabBar />
     <div class="shell" data-file-drop-target>
-      <Sidebar :name="name" :health="health" :failing="failing" :open-issues="openIssues" :connection="connection" :remote="remote" :read-only="!!overview?.Host?.ReadOnly" :color="color" :blocked="blocked" />
+      <Sidebar :name="name" :health="health" :failing="failing" :open-issues="openIssues" :connection="connection" :remote="remote" :read-only="!!overview?.Host?.ReadOnly" :color="color" :blocked="blocked" :not-set-up="notSetUp" />
       <main class="content"><slot /></main>
     </div>
     <ServerForm v-if="serverForm" :key="`${serverForm.server?.Server.id}-${serverForm.report?.AtMs ?? 0}`" :editing="serverForm.server" :report="serverForm.report" @close="serverForm = null" />

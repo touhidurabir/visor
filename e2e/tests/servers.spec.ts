@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { collectErrors, configRow, mcpCall, mcpToken, openApp, processAction, removeConfig, words } from './helpers'
+import { collectErrors, configRow, fillServerForm, mcpCall, mcpToken, openApp, processAction, removeConfig, words } from './helpers'
 
 // A server tab against the e2e SSH server (bin/visor-e2e-ssh on
 // 127.0.0.1:8767, started by serve.sh) in front of the sandbox supervisord.
@@ -43,18 +43,6 @@ async function openAdd(page: Page) {
   await page.getByRole('button', { name: 'Add a server…' }).click()
 }
 
-async function fillForm(page: Page) {
-  const form = page.getByRole('dialog', { name: 'Add a server' })
-  await form.getByLabel('Name', { exact: true }).fill(NAME)
-  await form.getByLabel('Host', { exact: true }).fill('127.0.0.1')
-  await form.getByLabel('Port', { exact: true }).fill('8767')
-  await form.getByLabel('User', { exact: true }).fill('e2e')
-  await form.getByLabel('Password', { exact: true }).fill('e2e')
-  await form.getByText('Advanced: config path, jump host, notifications').click()
-  await form.getByLabel('Config path').fill('/tmp/visor-e2e/supervisord.conf')
-  return form
-}
-
 test.describe('server tabs', () => {
   test('launch shows only this computer’s tab and +', async ({ page }) => {
     const errors = collectErrors(page)
@@ -89,7 +77,7 @@ test.describe('server tabs', () => {
     const errors = collectErrors(page)
     await openApp(page, '/servers')
     await openAdd(page)
-    const form = await fillForm(page)
+    const form = await fillServerForm(page, NAME)
     await form.getByRole('button', { name: 'Test' }).click()
 
     const trust = page.getByRole('dialog', { name: /Trust 127\.0\.0\.1:8767\?/ })
@@ -119,7 +107,7 @@ test.describe('server tabs', () => {
   test('a server that can’t connect opens no tab: the form stays and says why', async ({ page }) => {
     await openApp(page, '/servers')
     await openAdd(page)
-    const form = await fillForm(page)
+    const form = await fillServerForm(page, NAME)
     await form.getByLabel('Name', { exact: true }).fill('wrong pw')
     await form.getByLabel('Password', { exact: true }).fill('nope')
     await form.getByRole('button', { name: 'Connect', exact: true }).click()
@@ -140,7 +128,7 @@ test.describe('server tabs', () => {
   test('Connect without saving opens a tab and keeps nothing once it closes', async ({ page }) => {
     await openApp(page, '/servers')
     await openAdd(page)
-    const form = await fillForm(page)
+    const form = await fillServerForm(page, NAME)
     await form.getByLabel('Name', { exact: true }).fill('passing by')
     await form.getByRole('button', { name: 'Connect without saving' }).click()
     const tab = tabs(page).getByRole('tab', { name: /passing by/ })

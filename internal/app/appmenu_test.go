@@ -35,16 +35,18 @@ func TestAppMenuSections(t *testing.T) {
 
 func TestAppMenuAccelerators(t *testing.T) {
 	want := map[string]string{
-		"Preferences…":    "CmdOrCtrl+,",
-		"New Config…":     "CmdOrCtrl+N",
-		"Dashboard":       "CmdOrCtrl+1",
-		"Issues":          "CmdOrCtrl+2",
-		"Find":            "CmdOrCtrl+F",
-		"Reload Config":   "CmdOrCtrl+R",
-		"Restart All…":    "",
-		"Doctor":          "",
-		"Visor Help":      "",
-		"Report an Issue": "",
+		"Preferences…":  "CmdOrCtrl+,",
+		"New Config…":   "CmdOrCtrl+N",
+		"Dashboard":     "CmdOrCtrl+1",
+		"Issues":        "CmdOrCtrl+2",
+		"Find":          "CmdOrCtrl+F",
+		"Reload Config": "CmdOrCtrl+R",
+		"Restart All…":  "",
+
+		"Connect to a Server…": "",
+		"Doctor":               "",
+		"Visor Help":           "",
+		"Report an Issue":      "",
 	}
 	seen := map[string]bool{}
 	for _, sec := range appMenuSpec() {
@@ -75,6 +77,8 @@ func TestAppMenuActionsRoute(t *testing.T) {
 		"Restart All…":    "menu:restart-all",
 		"Visor Help":      "open:https://github.com/touhidurabir/visor#readme",
 		"Report an Issue": "open:https://github.com/touhidurabir/visor/issues/new/choose",
+
+		"Connect to a Server…": "route:#/servers?connect=",
 	}
 	doctor := 0
 	for _, sec := range appMenuSpec() {

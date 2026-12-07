@@ -144,6 +144,14 @@ func (s *RemoteService) List() ([]SavedServerView, error) {
 	return out, nil
 }
 
+// Saved returns the saved servers by name, from servers.json alone: no
+// secrets are looked up (the popover and Doctor list them).
+func (s *RemoteService) Saved() ([]settings.Server, error) {
+	list, err := settings.LoadServers(s.stateDir)
+	slices.SortFunc(list, func(a, b settings.Server) int { return strings.Compare(a.Name, b.Name) })
+	return list, err
+}
+
 func has(k settings.Keychain, id, kind string) bool {
 	v, err := settings.ServerSecret(k, id, kind)
 	return err == nil && v != ""
@@ -256,8 +264,8 @@ func (s *RemoteService) Save(in ServerInput) (settings.Server, error) {
 	// An open tab takes the new name, tag and Read only at once.
 	if t, err := s.hub.Tab(sv.ID); err == nil && t.RT.Remote() {
 		t.RT.SetServer(sv)
-		s.hub.TabsChanged() // the popover's sections follow the new tag and Read only
 	}
+	s.hub.TabsChanged() // the popover's sections and its saved servers follow
 	if noKeyring != nil {
 		return sv, fmt.Errorf("%s was saved, but %w", sv.Name, noKeyring)
 	}
@@ -282,6 +290,7 @@ func (s *RemoteService) Delete(id string) error {
 	if err := settings.SaveServers(s.stateDir, list); err != nil {
 		return err
 	}
+	s.hub.TabsChanged()
 	if err := settings.DeleteServerSecrets(s.keychain, id); err != nil {
 		return err
 	}

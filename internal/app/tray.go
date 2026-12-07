@@ -3,6 +3,7 @@ package app
 import (
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -21,7 +22,10 @@ const (
 	RouteMain     = "#/"
 	RouteSettings = "#/settings"
 	RouteIssues   = "#/issues"
-	routeTray     = "#/tray"
+	// RouteServers is Remote servers, to connect: the empty connect says so
+	// to first-run setup, which it finishes (App.vue).
+	RouteServers = "#/servers?connect="
+	routeTray    = "#/tray"
 )
 
 // Popover size, in points.
@@ -351,6 +355,7 @@ func (s *Shell) Setup(a *application.App, main *application.WebviewWindow, d *do
 		menu.AddSeparator()
 	}
 	menu.Add("Open Visor").OnClick(func(*application.Context) { s.ShowMain("") })
+	menu.Add("Connect to a Server…").OnClick(func(*application.Context) { s.ShowMain(RouteServers) })
 	menu.Add("Preferences…").OnClick(func(*application.Context) { s.ShowMain(RouteSettings) })
 	notifItem := menu.Add("Notifications").OnClick(func(*application.Context) {
 		s.ShowMain("")
@@ -554,7 +559,29 @@ func openDoctor(server bool, show func(route string), emit func(name string)) {
 		emit(menuDoctor)
 		return
 	}
-	show(routeDoc)
+	show(routeDoc + "?local=1") // this computer's, not the open server tab's report
+}
+
+// ConnectServer shows the main window on Remote servers, which connects to
+// the saved server id there: that page asks about an unknown host key and
+// shows why a connection failed (the popover's Connect).
+func (s *ShellService) ConnectServer(id string) {
+	connectServer(id, application.System.IsServer(), s.shell.ShowMain, func(name string) { WailsEmit(EventMenu, name) })
+}
+
+// connectServer shows Remote servers with the server to connect to. The
+// server build has no window to show, so it asks the open pages to go there
+// (lib/menu.ts). The id goes into the window's address, so it must be one.
+func connectServer(id string, server bool, show func(route string), emit func(name string)) {
+	route := RouteServers
+	if settings.ValidServerID(id) {
+		route += id
+	}
+	if server {
+		emit(strings.TrimPrefix(route, "#"))
+		return
+	}
+	show(route)
 }
 
 // OpenNotifications shows the main window with its notification list open.

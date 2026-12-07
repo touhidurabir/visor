@@ -27,7 +27,16 @@ export function Finish(launchAtLogin: boolean, notify: boolean): $CancellablePro
 }
 
 /**
- * Run runs the checks now.
+ * FinishRemote finishes first-run setup with remote servers only: this
+ * computer's supervisord is left alone until it answers.
+ */
+export function FinishRemote(): $CancellablePromise<void> {
+    return $Call.ByID(1516696755);
+}
+
+/**
+ * Run runs the checks now. When Visor is used with remote servers only and
+ * supervisord turns out to answer, this computer is in use from now on.
  */
 export function Run(): $CancellablePromise<$models.DoctorView> {
     return $Call.ByID(3884127355);

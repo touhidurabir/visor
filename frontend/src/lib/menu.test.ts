@@ -37,6 +37,17 @@ describe('menu bar choices', () => {
     expect(takePendingMenu('reload')).toBe(false)
   })
 
+  it('goes to Remote servers to connect (the popover, in the server build), and nowhere else by path', () => {
+    send('/servers?connect=abc')
+    expect(push).toHaveBeenCalledWith('/servers?connect=abc')
+    send('/servers?connect=') // none saved yet
+    expect(push).toHaveBeenLastCalledWith('/servers?connect=')
+    push.mockReset()
+    send('/settings')
+    send('/serversx')
+    expect(push).not.toHaveBeenCalled()
+  })
+
   it('carries out a choice made from the keyboard the same way (Linux has no menu bar)', () => {
     const find = vi.fn()
     const off = onMenu('find', find)
@@ -50,7 +61,7 @@ describe('menu bar choices', () => {
 
   it('takes the popover’s Open Doctor to Doctor', () => {
     send('doctor')
-    expect(push).toHaveBeenCalledWith('/doctor')
+    expect(push).toHaveBeenCalledWith('/doctor?local=1')
     expect(takePendingMenu('doctor')).toBe(false)
   })
 

@@ -141,8 +141,8 @@ func (s *SettingsService) Save(in settings.Settings) (SettingsView, error) {
 	// launch without the person confirming it.
 	in.ConfigPath, in.Username, in.RetentionDays = cur.ConfigPath, cur.Username, cur.RetentionDays
 	in.Appearance = cur.Appearance
-	in.Onboarded = cur.Onboarded // only FinishSetup changes it
-	in.MCP = cur.MCP             // only the MCP page changes it (updateMCP)
+	in.Onboarded, in.RemoteOnly = cur.Onboarded, cur.RemoteOnly // never the Settings page's
+	in.MCP = cur.MCP                                            // only the MCP page changes it (updateMCP)
 	return s.saveAndTell(in)
 }
 
@@ -167,6 +167,27 @@ func (s *SettingsService) FinishSetup(notify bool) (SettingsView, error) {
 	next := s.rt.Settings()
 	next.Onboarded, next.Notify.Enabled = true, notify
 	return s.saveAndTell(next)
+}
+
+// FinishRemote records that first-run setup is done with remote servers
+// only, and clears what Visor had already raised about this computer's
+// supervisord. One that answers stays in use (Runtime.connect). Once setup
+// is done it does nothing: it would silence a supervisord that is in use.
+func (s *SettingsService) FinishRemote() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.rt.Settings()
+	if next.Onboarded {
+		return nil
+	}
+	next.Onboarded, next.RemoteOnly = true, true
+	if _, err := s.saveAndTell(next); err != nil {
+		return err
+	}
+	if !s.rt.Settings().RemoteOnly {
+		return nil
+	}
+	return s.rt.clearAlerts()
 }
 
 // SetAppearance saves the colour theme ("system", "light" or "dark";

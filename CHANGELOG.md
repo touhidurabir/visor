@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-07
+
+Visor no longer needs supervisord on your own computer: you can use it with remote servers alone.
+
+### Added
+- **Remote servers only.** When supervisord isn't answering on this computer, first launch offers **Connect to a server…**. Visor then opens on Remote servers, and this computer reads "Not set up", with no error icon, issue or notification. It comes back by itself once its supervisord answers.
+- **Connect to a Server…** in the File menu (macOS) and in the tray icon's menu.
+- Doctor and the popover list your saved servers while this computer's supervisord isn't answering.
+
+### Fixed
+- From a server's tab, Settings' Connection card and the popover's **Open Doctor** showed that server instead of this computer.
+- Remote servers cut off short server names in a small window.
+
 ## [1.0.0] - 2026-11-27
 
 The first release: a menu-bar and tray app for supervisord on macOS and Linux.
@@ -34,4 +47,5 @@ The first release: a menu-bar and tray app for supervisord on macOS and Linux.
 
 What Visor doesn't do yet: [docs/known-issues.md](docs/known-issues.md).
 
+[1.1.0]: https://github.com/touhidurabir/visor/releases/tag/v1.1.0
 [1.0.0]: https://github.com/touhidurabir/visor/releases/tag/v1.0.0

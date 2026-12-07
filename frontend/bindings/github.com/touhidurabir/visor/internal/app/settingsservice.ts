@@ -48,6 +48,16 @@ export function ChooseConfig(): $CancellablePromise<string> {
 }
 
 /**
+ * FinishRemote records that first-run setup is done with remote servers
+ * only, and clears what Visor had already raised about this computer's
+ * supervisord. One that answers stays in use (Runtime.connect). Once setup
+ * is done it does nothing: it would silence a supervisord that is in use.
+ */
+export function FinishRemote(): $CancellablePromise<void> {
+    return $Call.ByID(769681101);
+}
+
+/**
  * FinishSetup records that first-run setup (Doctor) is done, with the
  * notification master switch the person left on or off.
  */

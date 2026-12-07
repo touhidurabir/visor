@@ -8,7 +8,7 @@ export type Situation = 'ready' | 'noconf' | 'nosup' | 'down' | 'denied' | 'auth
 const copy: Record<Situation, [headline: string, lede: string]> = {
   ready: ['Your Mac is ready', 'Visor found supervisord and everything it runs. From here you can start, stop and watch every process.'],
   noconf: ['Where is your config?', 'supervisord is installed, but its config file is not in any of the usual places. Point Visor to it once and it will remember.'],
-  nosup: ['supervisord isn’t installed yet', 'Visor manages supervisord, so it needs to be on this Mac first. Homebrew installs it in about a minute.'],
+  nosup: ['supervisord isn’t installed yet', 'To manage this Mac, Visor needs supervisord on it. Homebrew installs it in about a minute.'],
   down: ['supervisord isn’t running', 'Everything is in place, but supervisord itself is stopped, so there is nothing to connect to yet.'],
   denied: ['supervisord won’t let Visor in', 'supervisord is running, but its socket belongs to root, so your user can’t connect to it. This usually means it was started with sudo.'],
   auth: ['supervisord wants a password', 'supervisord is running, but it turned down the username and password Visor used. Enter the ones from your supervisord.conf in Settings, then check again.'],
@@ -19,7 +19,7 @@ const copy: Record<Situation, [headline: string, lede: string]> = {
 // that comes from the system service, not from sudo.
 const linuxCopy: Partial<Record<Situation, [headline: string, lede: string]>> = {
   ready: ['Your computer is ready', copy.ready[1]],
-  nosup: ['supervisord isn’t installed yet', 'Visor manages supervisord, so it needs to be on this computer first. Your package manager installs it in about a minute.'],
+  nosup: ['supervisord isn’t installed yet', 'To manage this computer, Visor needs supervisord on it. Your package manager installs it in about a minute.'],
   denied: ['supervisord won’t let Visor in', 'supervisord runs as a system service, and its socket belongs to root, so your user can’t connect to it. Letting a group use the socket fixes it.'],
 }
 
@@ -27,6 +27,11 @@ const linuxCopy: Partial<Record<Situation, [headline: string, lede: string]>> = 
 export function situationCopy(s: string, mac = true): { headline: string; lede: string } {
   const [headline, lede] = (!mac && linuxCopy[s as Situation]) || copy[s as Situation] || copy.ready
   return { headline, lede }
+}
+
+/** Whether Doctor also offers remote servers: when supervisord doesn't answer here. */
+export function offersServers(situation: string): boolean {
+  return situation !== 'ready' && situation !== 'notwritable'
 }
 
 /** The lens centre: a tick and "5 of 5 checks passed", or "!" and how many to fix. */

@@ -6,7 +6,7 @@
 // out-of-range values and the page shows what it kept.
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { NotifyService, SettingsService } from '../../bindings/github.com/touhidurabir/visor/internal/app'
-import { ServerService } from '../lib/api'
+import { forTab } from '../lib/api'
 import type { ConnectionInput, SettingsView } from '../../bindings/github.com/touhidurabir/visor/internal/app'
 import type { Settings } from '../../bindings/github.com/touhidurabir/visor/internal/settings'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -32,11 +32,14 @@ import {
   typedNumber,
 } from '../lib/settings'
 import { appearance } from '../lib/theme-sync'
+import { LOCAL } from '../lib/tabs'
 import { showToast } from '../lib/toast'
 import { RouterLink } from 'vue-router'
 import { isMac, platform, secretStore, trayIcon } from '../lib/platform'
 
-const { overview } = useOverview()
+// The connection here is this computer's, whichever tab is on screen.
+const { overview } = useOverview(() => LOCAL)
+const { ServerService } = forTab(LOCAL)
 const view = ref<SettingsView | null>(null)
 const loadError = ref('')
 const warning = ref('')
@@ -129,11 +132,12 @@ onUnmounted(() => window.removeEventListener('focus', checkPermission))
 
 const status = computed(() => {
   const sv = overview.value?.Server
+  if (sv?.NotSetUp) return { tone: 'idle', text: 'Not set up' }
   if (!sv || sv.Health === 'unknown') return { tone: 'idle', text: 'Connecting…' }
   if (sv.Reachable) return { tone: 'ok', text: sv.Version ? `Connected to supervisord ${sv.Version}` : 'Connected' }
   return { tone: 'bad', text: 'Not connected' }
 })
-const serverError = computed(() => (overview.value?.Server.Reachable ? '' : (overview.value?.Server.Error ?? '')))
+const serverError = computed(() => (overview.value?.Server.Reachable || overview.value?.Server.NotSetUp ? '' : (overview.value?.Server.Error ?? '')))
 
 async function choose() {
   try {

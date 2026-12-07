@@ -151,6 +151,13 @@ export interface Settings {
     "onboarded": boolean;
 
     /**
+     * RemoteOnly: setup was finished with remote servers alone, so Visor
+     * leaves this computer's supervisord alone until it answers (the app's
+     * Runtime asks once per connect and turns this off).
+     */
+    "remoteOnly": boolean;
+
+    /**
      * Appearance is the colour theme: AppearanceSystem, Light or Dark.
      */
     "appearance": string;

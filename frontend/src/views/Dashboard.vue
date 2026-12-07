@@ -13,6 +13,7 @@ import { withConsent } from '../lib/production'
 import type { ConfigView, ProcessView } from '../../bindings/github.com/touhidurabir/visor/internal/app'
 import ApplyReport from '../components/ApplyReport.vue'
 import ChangedBanner from '../components/ChangedBanner.vue'
+import LocalSetupCard from '../components/LocalSetupCard.vue'
 import ConnectionBanner from '../components/ConnectionBanner.vue'
 import ActivityStrip from '../components/ActivityStrip.vue'
 import ConfigTable from '../components/ConfigTable.vue'
@@ -309,6 +310,10 @@ function sendSignal(sig: string) {
       <button type="button" class="btn" @click="reload">Try again</button>
     </div>
     <p v-else-if="!overview" class="muted">Loading…</p>
+    <template v-else-if="overview.Server.NotSetUp">
+      <h1 class="title">{{ placeName(overview) }}</h1>
+      <LocalSetupCard />
+    </template>
     <template v-else>
       <header>
         <div class="titles">

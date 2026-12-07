@@ -292,4 +292,53 @@ test.describe('menu-bar popover, supervisord down', () => {
       await visor.stop()
     }
   })
+
+  test.describe('with servers saved and none connected', () => {
+    const SERVER = { id: 's0123456789', name: 'web-1', tag: 'staging', color: '#E09B1B', host: '127.0.0.1', port: 8767, user: 'e2e', keyPath: '', useSudo: false, sudoPassword: 'same', readOnly: false, mutes: {} }
+
+    /** A Visor that starts on the given settings with web-1 saved. */
+    async function seeded(name: string, port: number, config: string, settings: object) {
+      const state = `/tmp/visor-e2e/doctor-${name}/state`
+      fs.rmSync(path.dirname(state), { recursive: true, force: true })
+      fs.mkdirSync(state, { recursive: true })
+      fs.writeFileSync(`${state}/settings.json`, JSON.stringify(settings))
+      fs.writeFileSync(`${state}/servers.json`, JSON.stringify({ version: 1, servers: [SERVER] }))
+      return startVisor(name, port, config, false, 'linux', true)
+    }
+
+    test('this computer not set up: the saved servers, and no alarm', async ({ page, context }) => {
+      const visor = await seeded('tray-remote', 8784, '/tmp/visor-e2e/gone/supervisord.conf', { onboarded: true, remoteOnly: true })
+      try {
+        const errors = collectErrors(page)
+        const main = await context.newPage()
+        await main.goto(visor.url + '/#/settings')
+        await expect(main.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 15_000 })
+
+        await page.goto(visor.url + '/#/tray')
+        await expect(page.getByRole('banner')).toContainText('No servers connected')
+        await expect(page.getByTestId('tray-local')).toContainText('Not set up')
+        await expect(page.getByRole('button', { name: 'Set up this computer' })).toBeVisible()
+        await expect(page.getByRole('alert')).toHaveCount(0)
+        await expect(page.getByRole('contentinfo').getByRole('button')).toHaveText(['Open Visor…'])
+        await page.getByRole('button', { name: 'Connect to web-1' }).click()
+        await expect(main).toHaveURL(/#\/servers$/)
+        await expect(main.getByRole('dialog')).toBeVisible({ timeout: 20_000 }) // the host key, or why it failed
+        expect(errors).toEqual([])
+      } finally {
+        await visor.stop()
+      }
+    })
+
+    test('this computer set up but down: its card, then the saved servers', async ({ page }) => {
+      const visor = await seeded('tray-down-servers', 8786, downConfig('tray-down-servers-conf'), { onboarded: true })
+      try {
+        await page.goto(visor.url + '/#/tray')
+        await expect(page.getByRole('alert', { name: 'supervisord isn’t running' })).toBeVisible({ timeout: 15_000 })
+        await expect(page.getByRole('button', { name: 'Connect to web-1' })).toBeVisible()
+        await expect(page.getByRole('banner')).toContainText('Not running')
+      } finally {
+        await visor.stop()
+      }
+    })
+  })
 })

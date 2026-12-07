@@ -364,3 +364,25 @@ func TestMCPSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateChangesOnlyThat(t *testing.T) {
+	dir := t.TempDir()
+	if err := Update(dir, func(s *Settings) { s.RemoteOnly = false }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, fileName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a file was made where there was none: %v", err)
+	}
+	s := Defaults()
+	s.RemoteOnly, s.Onboarded, s.ConfigPath = true, true, "/etc/supervisord.conf"
+	if err := Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	if err := Update(dir, func(s *Settings) { s.RemoteOnly = false }); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(dir)
+	if err != nil || got.RemoteOnly || !got.Onboarded || got.ConfigPath != "/etc/supervisord.conf" {
+		t.Errorf("settings = %+v, %v", got, err)
+	}
+}

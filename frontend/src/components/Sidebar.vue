@@ -16,9 +16,9 @@ import { baseName, tabHref } from '../lib/tabs'
 // answering", "Not connected"; lib/connection.ts connectionBadge), null
 // while connected.
 // remote/color: the tab is a server's (its colour leads its name).
-// blocked: a server Visor can't reach (its report says why): Dashboard and
-// Issues are greyed until it can.
-const props = defineProps<{ name: string; health: string; failing: number; openIssues: number; connection: string | null; remote?: boolean; readOnly?: boolean; color?: string; blocked?: boolean }>()
+// blocked: a server Visor can't reach (its report says why), or this
+// computer not set up (notSetUp): Dashboard and Issues are greyed until then.
+const props = defineProps<{ name: string; health: string; failing: number; openIssues: number; connection: string | null; remote?: boolean; readOnly?: boolean; color?: string; blocked?: boolean; notSetUp?: boolean }>()
 
 // Shortcut hints, as Visor's menu bar shows them on macOS (⌘N, ⌘,) and
 // AppShell carries them out on Linux (Ctrl+N, Ctrl+,).
@@ -66,10 +66,11 @@ const dot = computed(() => {
         <span class="server-name">{{ name }}</span>
         <span class="sr-only">health {{ health }}</span>
         <span v-if="connection" class="badge b-bad state">{{ connection }}</span>
+        <span v-else-if="notSetUp" class="badge b-idle state">Not set up</span>
         <span v-else-if="failing > 0" class="badge b-bad state">{{ failing }} failing</span>
       </div>
       <div class="sub">
-        <RouterLink :to="tabHref('/')" :class="['nav', on('dashboard'), { dim: blocked }]" :title="blocked ? 'Visor can’t reach supervisord on this server: see Server report' : undefined">
+        <RouterLink :to="tabHref('/')" :class="['nav', on('dashboard'), { dim: blocked }]" :title="blocked && remote ? 'Visor can’t reach supervisord on this server: see Server report' : undefined">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
             <rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" />
           </svg>

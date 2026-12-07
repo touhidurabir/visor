@@ -1004,7 +1004,7 @@ export interface ServerInput {
 
 /**
  * ServerView describes the supervisord connection. Health is "ok",
- * "warning", "error" or "unknown" (before the first poll).
+ * "warning", "error" or "unknown" (before the first poll, or not set up).
  */
 export interface ServerView {
     "Name": string;
@@ -1018,6 +1018,11 @@ export interface ServerView {
     "Reachable": boolean;
     "Error": string;
     "Health": string;
+
+    /**
+     * NotSetUp: Visor is used with remote servers only (ErrNotSetUp).
+     */
+    "NotSetUp": boolean;
 }
 
 /**

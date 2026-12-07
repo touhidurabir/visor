@@ -37,6 +37,18 @@ export function isDown(s: Server | null | undefined): boolean {
   return !!s && s.Health !== 'unknown' && !s.Reachable
 }
 
+/**
+ * Where a launch opens instead of the dashboard: Remote servers when this
+ * computer isn't set up (Visor is used with remote servers only), Doctor
+ * when its supervisord can't be reached, else null. undefined: not known yet.
+ */
+export function landing(s: Pick<ServerView, 'NotSetUp' | 'Reachable' | 'Health'> | null | undefined): '/servers' | '/doctor' | null | undefined {
+  if (!s) return undefined
+  if (s.NotSetUp) return '/servers'
+  if (s.Health === 'unknown') return undefined
+  return s.Reachable ? null : '/doctor'
+}
+
 /** "dial unix /path/s.sock: …" or "dial tcp 127.0.0.1:9001: …" → the address. */
 function addressOf(raw: string): string {
   return /dial (?:unix|tcp) (\S+?): /.exec(raw)?.[1] ?? ''

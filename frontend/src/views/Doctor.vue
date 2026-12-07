@@ -9,9 +9,10 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { DoctorService, SettingsService, type DoctorView } from '../../bindings/github.com/touhidurabir/visor/internal/app'
+import DoctorServers from '../components/DoctorServers.vue'
 import Lens from '../components/Lens.vue'
 import { copyText } from '../lib/clipboard'
-import { chownCommand, installCommandsFor, lensText, mkdirCommand, rootFixes, situationCopy, startCommand, startTipsFor, stepLook } from '../lib/doctor'
+import { chownCommand, installCommandsFor, lensText, mkdirCommand, offersServers, rootFixes, situationCopy, startCommand, startTipsFor, stepLook } from '../lib/doctor'
 import { describeError } from '../lib/faults'
 import { loginLocked, useLaunchAtLogin } from '../lib/login-item'
 import { showToast } from '../lib/toast'
@@ -186,6 +187,7 @@ function openSettings() {
         <strong>Couldn’t run the checks</strong>
         <p>{{ loadError }}</p>
         <button type="button" class="btn" @click="run">Try again</button>
+        <DoctorServers class="after-error" :first-run="firstRun" />
       </div>
 
       <div v-else-if="view" class="layout">
@@ -218,6 +220,9 @@ function openSettings() {
             <h1 class="display">{{ words.headline }}</h1>
             <p class="lede">{{ words.lede }}</p>
           </div>
+
+          <!-- First launch: before the checks, so the default window shows it without scrolling. -->
+          <DoctorServers v-if="firstRun && offersServers(situation)" first-run />
 
           <ol class="card checks" aria-label="What Visor checked">
             <li v-for="(st, i) in steps" :key="st.ID" class="step" :data-status="st.Status">
@@ -414,6 +419,8 @@ function openSettings() {
               </div>
             </template>
           </section>
+
+          <DoctorServers v-if="!firstRun && offersServers(situation)" />
         </div>
       </div>
     </div>
@@ -538,6 +545,7 @@ code.inline { font-family: var(--mono); font-size: 12.5px; user-select: text; }
 .bang { font-size: 16px; font-weight: 800; line-height: 1.2; }
 
 .load-error { max-width: 520px; }
+.after-error { margin-top: 20px; }
 .load-error p { color: var(--ink2); user-select: text; }
 
 @media (prefers-reduced-motion: reduce) {

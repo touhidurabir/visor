@@ -39,6 +39,8 @@ export const revealLabel = () => (isMac() ? 'Reveal in Finder' : 'Show in file m
 export const openFolderLabel = () => `Open in ${info.fileManager}`
 /** "Show in Finder" / "Show in file manager": a log file. */
 export const showFileLabel = () => `Show in ${info.fileManager}`
+/** "this Mac" / "this computer", inside a sentence. */
+export const hereName = () => info.local.charAt(0).toLowerCase() + info.local.slice(1)
 /** "Keychain" / "keyring", after "your". */
 export const secretStore = () => info.secretStore
 /** "menu bar" / "tray". */

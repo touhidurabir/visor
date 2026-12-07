@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -43,6 +44,10 @@ type Settings struct {
 	CrashLoop     CrashLoopRules `json:"crashLoop"`
 	RetentionDays int            `json:"retentionDays"`
 	Onboarded     bool           `json:"onboarded"`
+	// RemoteOnly: setup was finished with remote servers alone, so Visor
+	// leaves this computer's supervisord alone until it answers (the app's
+	// Runtime asks once per connect and turns this off).
+	RemoteOnly bool `json:"remoteOnly"`
 	// Appearance is the colour theme: AppearanceSystem, Light or Dark.
 	Appearance string `json:"appearance"`
 	// MenuBarCount shows the unread count beside the menu-bar icon.
@@ -182,6 +187,31 @@ func Load(dir string) (Settings, error) {
 // Save clamps s and writes it to dir/settings.json atomically (a temp file
 // renamed over it), mode 0600, creating dir (0700) if needed.
 func Save(dir string, s Settings) error {
+	writeMu.Lock()
+	defer writeMu.Unlock()
+	return save(dir, s)
+}
+
+// writeMu makes Update's read, change and write one step among saves.
+var writeMu sync.Mutex
+
+// Update changes the saved settings in dir with fn, keeping everything else
+// in the file as it is. With no file it does nothing.
+func Update(dir string, fn func(*Settings)) error {
+	writeMu.Lock()
+	defer writeMu.Unlock()
+	if _, err := os.Stat(filepath.Join(dir, fileName)); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	s, err := Load(dir)
+	if err != nil {
+		return err
+	}
+	fn(&s)
+	return save(dir, s)
+}
+
+func save(dir string, s Settings) error {
 	b, err := json.MarshalIndent(s.Clamp(), "", "  ")
 	if err != nil {
 		return err

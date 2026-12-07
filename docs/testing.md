@@ -103,7 +103,13 @@ hand on a Mac before a release, with `wails3 task dev`, or the packaged app
 - [ ] Clicking the icon opens the popover; clicking elsewhere closes it; it opens over another Space and over a full-screen app.
 - [ ] In the popover, failing processes are first, under Needs attention; each row has its name over its state and time, and only the buttons that apply. `mailer-worker ×2` unfolds to its two copies, and its Restart restarts both. Each config's bell is filled (watching) or crossed out (quiet); switching it there shows the same on the dashboard, and the header's bell opens the notifications in the main window. The footer fits on one row in the 360 px popover.
 - [ ] Popover with supervisord down (shut it down from the dashboard): it says supervisord isn't running, and Open Doctor brings the main window forward on Doctor.
-- [ ] Right-click menu: Open Visor, Preferences…, Launch at login, Quit. Launch at login is greyed out in `wails3 task dev` (no app bundle) and works in a packaged build; its check mark matches Settings → General.
+- [ ] Remote servers only: quit Visor, run it with a fresh state dir and a config that doesn't exist (`VISOR_STATE_DIR=/tmp/visor-sandbox/state-remote VISOR_CONFIG=/tmp/visor-sandbox/gone.conf wails3 dev -config ./build/config.yml`). Check each item:
+  - Doctor shows "Only using remote servers?" without scrolling. Before clicking it, File → Connect to a Server… and the menu-bar icon's Connect to a Server… both leave Doctor for Remote servers (use a fresh state dir for each).
+  - The menu-bar icon has no error badge, and a relaunch opens on Remote servers with nothing connected.
+  - With a server saved, the popover lists it; Connect brings the main window forward on Remote servers and connects there (an unknown host key asks in that window). Set up opens Doctor.
+  - Launch at login (packaged app): only the icon appears, and nothing is connected.
+  - Start a supervisord on that config and relaunch: This Mac is on again and Visor opens on the dashboard.
+- [ ] Right-click menu: Open Visor, Connect to a Server…, Preferences…, Launch at login, Quit. Launch at login is greyed out in `wails3 task dev` (no app bundle) and works in a packaged build; its check mark matches Settings → General.
 - [ ] Closing the main window hides it and the Dock icon; Visor stays in the menu bar; Open Visor brings both back.
 - [ ] Menu bar (at the top of the screen while the main window is in front): Visor, File, Edit, View, Supervisor, Window, Help. Check each item:
   - Preferences… (Cmd+,), Doctor, New Config… (Cmd+N), Dashboard (Cmd+1) and Issues (Cmd+2) open their pages.
@@ -214,6 +220,7 @@ or **.rpm** need the package installed (`sudo apt install ./bin/visor.deb`,
 `sudo dnf install ./bin/visor.rpm`), which is a real install.
 
 - [ ] AppArmor (Ubuntu): the AppImage's first run stops before the window, prints the profile and the two `sudo` commands, saves them in `~/.config/Visor/apparmor-fix.txt` (the sandbox run: `/tmp/visor-linuxcheck/state/apparmor-fix.txt`) and shows a notification. After running them, it opens. The **.deb** opens straight away (`aa-status | grep dev.getvisor.visor`).
+- [ ] The tray icon's menu: Show status…, Open Visor, Connect to a Server… (opens Remote servers), Preferences…, Notifications, Launch at login, Quit.
 - [ ] Window: no in-window menu bar. The title bar follows Settings → Appearance; with System, switching the desktop between light and dark switches Visor live. The dock or task bar shows Visor's icon (**.deb**/**.rpm**: also in the app grid as Visor).
 - [ ] Shortcuts: Ctrl+, Ctrl+N Ctrl+1 Ctrl+2 open their pages; Ctrl+F focuses the dashboard search and a log's search; Ctrl+R checks for config changes; Ctrl+W hides the window; Ctrl+Q quits; Ctrl+C copies selected log text. The hints say Ctrl, not ⌘.
 - [ ] Tray icon: the coloured ring with the pulse; a badge with the unread count (9+ past nine) in red, orange or blue; a dot for a warning or an error with nothing unread; grey with no pulse before it connects. "Show the unread count on the tray icon" off: no number. The tooltip says Visor.

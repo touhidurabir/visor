@@ -11,6 +11,15 @@
 import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 /**
+ * ConnectServer shows the main window on Remote servers, which connects to
+ * the saved server id there: that page asks about an unknown host key and
+ * shows why a connection failed (the popover's Connect).
+ */
+export function ConnectServer(id: string): $CancellablePromise<void> {
+    return $Call.ByID(2730384456, id);
+}
+
+/**
  * OpenDoctor shows the main window at Doctor (and the Dock icon) and hides
  * the menu-bar popover: the popover's Open Doctor.
  */

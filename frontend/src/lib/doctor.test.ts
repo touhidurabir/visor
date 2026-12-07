@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Status, Step } from '../../bindings/github.com/touhidurabir/visor/internal/doctor'
-import { chownCommand, installCommandsFor, lensText, mkdirCommand, reportLens, reportLook, rootFixes, situationCopy, stepLook } from './doctor'
+import { chownCommand, installCommandsFor, lensText, mkdirCommand, offersServers, reportLens, reportLook, rootFixes, situationCopy, stepLook } from './doctor'
 
 const step = (s: string): Step => ({ ID: '', Title: '', Detail: '', Status: s as Status })
 
@@ -16,6 +16,20 @@ describe('situationCopy', () => {
   })
   it('reads an unknown situation as ready', () => {
     expect(situationCopy('???')).toEqual(situationCopy('ready'))
+  })
+})
+
+describe('not installed', () => {
+  it('needs supervisord to manage this computer, not to use Visor', () => {
+    expect(situationCopy('nosup', true).lede).toBe('To manage this Mac, Visor needs supervisord on it. Homebrew installs it in about a minute.')
+    expect(situationCopy('nosup', false).lede).toBe('To manage this computer, Visor needs supervisord on it. Your package manager installs it in about a minute.')
+  })
+})
+
+describe('offersServers', () => {
+  it('is for every situation where supervisord doesn’t answer', () => {
+    for (const s of ['nosup', 'noconf', 'down', 'denied', 'auth']) expect(offersServers(s), s).toBe(true)
+    for (const s of ['ready', 'notwritable']) expect(offersServers(s), s).toBe(false)
   })
 })
 
