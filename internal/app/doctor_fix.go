@@ -50,6 +50,12 @@ type fixHost struct {
 	systemJob       func(ctx context.Context, pid int) string // the launchd job of the whole Mac that runs pid
 	admin           admin.Runner
 	root            int // root's user number: 0, or the tester's in tests
+	// Linux: whether systemd has a service, what it said lately, whether a
+	// path is root's alone, and whether there is a pkexec to ask with.
+	unitKnown func(ctx context.Context, unit string) bool
+	journal   func(ctx context.Context, unit string) string
+	rootOnly  func(path string) error
+	canAsk    func() bool
 }
 
 // openedConf is a supervisord.conf Visor changed to be let in.
@@ -67,6 +73,8 @@ func realFixHost() fixHost {
 		},
 		devTools: fix.DevTools, installDevTools: fix.InstallDevTools, loaded: fix.Loaded,
 		procs: procs.List, check: fix.CheckConfig, systemJob: fix.SystemJob, admin: admin.System(),
+		unitKnown: fix.UnitKnown, journal: fix.Journal, rootOnly: admin.RootOnly,
+		canAsk: admin.CanAsk,
 	}
 	return testFixHost(h)
 }
@@ -273,11 +281,11 @@ func (s *DoctorService) plans(c checked) ([]fix.Plan, *GuideView, *fix.Explanati
 			return []fix.Plan{p}, nil, nil
 		}
 	}
-	if sit == doctor.Ready || sit == doctor.NoConf || sit == doctor.Auth || sit == doctor.Denied {
+	if sit == doctor.Ready || sit == doctor.NoConf || sit == doctor.Auth {
 		return nil, nil, nil
 	}
-	if !s.fixes.mac && (c.view.Linux == nil || c.view.Linux.SystemService || sit != doctor.Down) {
-		return nil, nil, nil
+	if !s.fixes.mac && (c.view.Linux == nil || c.view.Linux.SystemService || sit == doctor.NoSup || sit == doctor.Denied) {
+		return s.linuxPlans(ctx, c)
 	}
 	home, _ := os.UserHomeDir()
 	if sit == doctor.NotWritable && !c.report.IncludeMissing {
@@ -306,18 +314,40 @@ func (s *DoctorService) plans(c checked) ([]fix.Plan, *GuideView, *fix.Explanati
 		}
 	}
 	plan, guide := fix.PlanMac(f)
-	if guide == fix.GuideConfig {
-		e := fix.Explain(fix.Failure{Fix: fix.Start, ConfigCheck: f.Check, Facts: fix.Facts{Config: c.d.ConfigPath}})
+	return offer(c, plan, guide, f.Check, f.Brew)
+}
+
+// offer is one plan, or what stands in its way.
+func offer(c checked, plan fix.Plan, guide fix.Guide, mistake string, brew fix.Brew) ([]fix.Plan, *GuideView, *fix.Explanation) {
+	switch {
+	case guide == fix.GuideConfig:
+		e := fix.Explain(fix.Failure{Fix: fix.Start, ConfigCheck: mistake, Facts: fix.Facts{Config: c.d.ConfigPath}})
 		e.What = "Visor checked your configs, and supervisord can’t start with them."
 		return nil, nil, &e
-	}
-	if guide != "" {
-		return nil, guideView(guide, c, f.Brew), nil
-	}
-	if plan.ID == "" {
+	case guide != "":
+		return nil, guideView(guide, c, brew), nil
+	case plan.ID == "":
 		return nil, nil, nil
 	}
 	return []fix.Plan{plan}, nil, nil
+}
+
+// linuxPlans are the fixes for the system's own supervisord, which the
+// distro's package runs as root.
+func (s *DoctorService) linuxPlans(ctx context.Context, c checked) ([]fix.Plan, *GuideView, *fix.Explanation) {
+	if c.view.Linux == nil {
+		return nil, nil, nil
+	}
+	f := fix.LinuxFacts{Situation: c.report.Situation, Distro: platform.Distro{Name: c.view.Linux.Distro, Family: platform.Family(c.view.Linux.Family)},
+		D: c.d, Inv: c.inv, User: c.view.User, UID: os.Getuid(), Unit: c.view.Linux.Service, Alive: c.alive, Left: c.left, Root: s.fixes.root}
+	if c.report.Situation != doctor.NoSup {
+		f.Content, _ = os.ReadFile(c.d.ConfigPath)
+		f.UnitKnown = s.fixes.unitKnown(ctx, f.Unit)
+		f.Closed = s.fixes.rootOnly(c.d.ConfigPath) == nil
+		f.Check = s.configMistake(ctx, c)
+	}
+	plan, guide := fix.PlanLinux(f)
+	return offer(c, plan, guide, f.Check, fix.Brew{})
 }
 
 // rootPlans are the two ways in to root's supervisord on a Mac, the safer
@@ -354,11 +384,15 @@ func (s *DoctorService) undoPlan(c checked) (fix.Plan, bool) {
 	s.mu.Lock()
 	o := s.opened
 	s.mu.Unlock()
-	if o == nil || o.path != c.d.ConfigPath || c.d.Transport == nil {
+	if o == nil || o.path != c.d.ConfigPath || c.d.Transport == nil || (!s.fixes.mac && c.view.Linux == nil) {
 		return fix.Plan{}, false
 	}
 	if now, err := os.ReadFile(o.path); err != nil || string(now) != o.after {
 		return fix.Plan{}, false
+	}
+	if !s.fixes.mac {
+		p, err := fix.PlanLinuxUndoConf(o.path, o.before, o.after, c.view.Linux.Service, fix.LongestStop(c.inv))
+		return p, err == nil
 	}
 	return fix.PlanUndoConf(o.path, o.before, o.after, c.d.Transport), true
 }
@@ -380,6 +414,11 @@ func (s *DoctorService) ownFolderPlan(c checked, home string) []fix.Plan {
 func (s *DoctorService) configMistake(ctx context.Context, c checked) string {
 	if c.bin == "" || c.d.ConfigPath == "" {
 		return ""
+	}
+	for _, f := range c.inv.Files {
+		if errors.Is(f.Err, os.ErrPermission) {
+			return "" // a config only root reads: this user's check would stumble over it
+		}
 	}
 	if out, ok, ran := s.fixes.check(ctx, c.bin, c.d.ConfigPath); ran && !ok {
 		return out
@@ -482,7 +521,7 @@ func (s *DoctorService) Fix(id, key string) (DoctorView, error) {
 	after := s.look()
 	if worked(plan.ID, after.view) {
 		_ = s.rt.Reconnect() // the dashboard picks it up now, not at the next poll
-		s.remember(plan)
+		s.remember(plan, res, after)
 		v := s.look().view // with Put it back, when there is something to put back
 		v.Note = s.note(plan, after)
 		return v, nil
@@ -510,12 +549,16 @@ func worked(id fix.ID, v DoctorView) bool {
 }
 
 // remember keeps what Put it back needs.
-func (s *DoctorService) remember(p fix.Plan) {
+func (s *DoctorService) remember(p fix.Plan, res fix.Result, after checked) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch p.ID {
 	case fix.OpenSocket:
 		s.opened = &openedConf{path: p.File, before: p.Before, after: p.After}
+	case fix.Setup:
+		if now, err := os.ReadFile(after.d.ConfigPath); err == nil && len(res.Kept) > 0 {
+			s.opened = &openedConf{path: after.d.ConfigPath, before: string(res.Kept), after: string(now)}
+		}
 	case fix.UndoConf, fix.Takeover:
 		s.opened = nil
 	}
@@ -533,6 +576,10 @@ func (s *DoctorService) note(p fix.Plan, c checked) string {
 			n += " Homebrew gave some of supervisor’s own folders to root earlier, so the next brew upgrade may ask you to remove them."
 		}
 		return n
+	case fix.Setup:
+		if !s.fixes.mac {
+			return "supervisord is installed and running, and Visor can manage it. The folder for your programs stays the administrator’s, so your system asks for your password when you save one."
+		}
 	case fix.OpenSocket:
 		return "supervisord still runs as the administrator, and only you get access to it."
 	case fix.OwnFolder:
@@ -551,6 +598,9 @@ func (s *DoctorService) failure(plan fix.Plan, res fix.Result, before, after che
 	}
 	f.Log = doctor.LogSince(logFile, mark, 20)
 	f.ConfigCheck = s.configMistake(context.Background(), after)
+	if after.view.Linux != nil && after.view.Linux.SystemService {
+		f.Journal = s.fixes.journal(context.Background(), after.view.Linux.Service)
+	}
 	var st unix.Statfs_t
 	if unix.Statfs(filepath.Dir(s.confPath(after)), &st) == nil {
 		f.Facts.DiskFree = uint64(st.Bavail) * uint64(st.Bsize) //nolint:gosec // sizes are never negative

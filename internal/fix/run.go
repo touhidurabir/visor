@@ -48,6 +48,7 @@ type Result struct {
 	// one couldn't be.
 	Undone    bool
 	NotUndone error
+	Kept      []byte // supervisord.conf before a setup changed it
 }
 
 // ErrAlive means a supervisord with this config runs already.
@@ -83,6 +84,12 @@ type runner struct {
 	// watched are root's supervisord and everything below it, before the
 	// step that stops it.
 	watched []procs.Proc
+	// step says which of the plan's steps begins now, for an action that
+	// does several.
+	step func(int)
+	// kept is the config as it was before the administrator's script
+	// changed it.
+	kept []byte
 }
 
 type action interface {
@@ -95,17 +102,31 @@ func Run(ctx context.Context, p Plan, env Env, emit func(Progress)) Result {
 	out := &output{}
 	r := &runner{Env: env, out: out}
 	for i, a := range p.do {
-		step := i
-		out.begin(func(text string) { emit(Progress{Fix: p.ID, Step: step, State: "run", Output: text}) })
-		emit(Progress{Fix: p.ID, Step: i, State: "run"})
+		at := i
+		begin := func(n int) {
+			at = n
+			out.begin(func(text string) { emit(Progress{Fix: p.ID, Step: n, State: "run", Output: text}) })
+			emit(Progress{Fix: p.ID, Step: n, State: "run"})
+		}
+		r.step = func(n int) {
+			if n = i + n; n <= at || n >= len(p.Steps) {
+				return
+			}
+			out.flush()
+			for ; at < n; at++ {
+				emit(Progress{Fix: p.ID, Step: at, State: "done"})
+			}
+			begin(n)
+		}
+		begin(i)
 		err := a.run(ctx, r)
 		if err == nil {
 			err = ctx.Err()
 		}
 		out.flush()
 		if err != nil {
-			emit(Progress{Fix: p.ID, Step: i, State: "failed"})
-			res := Result{Step: p.Steps[i].Title, Err: err}
+			emit(Progress{Fix: p.ID, Step: at, State: "failed"})
+			res := Result{Step: p.Steps[at].Title, Err: err, Kept: r.kept}
 			for j := len(r.undo) - 1; j >= 0; j-- {
 				// Not ctx: a cancelled fix takes its changes back too.
 				if uerr := r.undo[j](context.WithoutCancel(ctx)); uerr != nil {
@@ -118,9 +139,9 @@ func Run(ctx context.Context, p Plan, env Env, emit func(Progress)) Result {
 			res.Output = out.kept()
 			return res
 		}
-		emit(Progress{Fix: p.ID, Step: i, State: "done"})
+		emit(Progress{Fix: p.ID, Step: at, State: "done"})
 	}
-	return Result{Output: out.kept()}
+	return Result{Output: out.kept(), Kept: r.kept}
 }
 
 // output keeps the end of what the steps print and passes new lines on, a

@@ -3,6 +3,7 @@ package fix
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -83,12 +84,12 @@ func (f RootFacts) target() (admin.Target, Refusal) {
 	case readDaemonConf(f.Content, f.D.ConfigPath).password:
 		return admin.Target{}, "This supervisord asks for a username and password, which Visor never gives to the administrator’s commands."
 	}
-	return admin.Target{PID: f.Alive[0].PID, Started: f.Started, Socket: sock.Path, Label: f.Label, StopWait: longestStop(f.Inv)}, ""
+	return admin.Target{PID: f.Alive[0].PID, Started: f.Started, Socket: sock.Path, Label: f.Label, StopWait: LongestStop(f.Inv)}, ""
 }
 
-// longestStop is the longest stopwaitsecs of the programs: supervisord
+// LongestStop is the longest stopwaitsecs of the programs: supervisord
 // waits that long before it ends one itself.
-func longestStop(inv config.Inventory) time.Duration {
+func LongestStop(inv config.Inventory) time.Duration {
 	longest := 10
 	for _, f := range inv.Files {
 		for _, p := range f.Programs {
@@ -280,7 +281,7 @@ func PlanOpenSocket(f RootFacts) (Plan, Refusal) {
 	p.add(Step{Title: "Check the change", Detail: "With supervisord’s own config check"}, checkChange{Supervisord: f.Supervisord, Conf: conf, Next: string(next)})
 	p.add(Step{Title: "Save it", Detail: "The file as it is now is kept, and put back if supervisord doesn’t start with the change"},
 		writeConf{Conf: conf, Before: string(f.Content), After: string(next)})
-	p.add(Step{Title: "Restart supervisord", Detail: restart, Admin: true}, asAdmin{Op: op, Watch: 0})
+	p.add(Step{Title: "Restart supervisord", Detail: restart, Admin: true}, asAdmin{Op: op})
 	p.Commands = "# add under [unix_http_server] in " + conf + "\n" + addedLine(f.Content, next) + "\n" + op.Shown()
 	return p.seal(), ""
 }
@@ -330,10 +331,12 @@ type asAdmin struct {
 	Op admin.Op
 	// Watch is the process to look for afterwards, with all below it.
 	Watch int
+	// Conf is the config a script that changes one tells us about.
+	Conf string
 }
 
 // String makes the operation part of the plan's key.
-func (a asAdmin) String() string { return fmt.Sprintf("%d %s", a.Watch, a.Op) }
+func (a asAdmin) String() string { return fmt.Sprintf("%d %s %s", a.Watch, a.Conf, a.Op) }
 
 // AdminError is an administrator's script that ended with a code.
 type AdminError struct {
@@ -361,9 +364,28 @@ func (a asAdmin) run(ctx context.Context, r *runner) error {
 			}
 		}
 	}
-	res, err := r.Admin.Run(ctx, a.Op, func(l string) { _, _ = fmt.Fprintln(r.out, l) })
-	if res.Output != "" {
-		_, _ = fmt.Fprintln(r.out, res.Output)
+	came := false // line by line, or all at the end
+	line := func(l string) {
+		if n, ok := strings.CutPrefix(l, admin.MarkStep); ok {
+			if n, err := strconv.Atoi(n); err == nil {
+				r.step(n)
+			}
+			return
+		}
+		if old, ok := strings.CutPrefix(l, admin.MarkOld); ok {
+			r.kept, _ = base64.StdEncoding.DecodeString(old)
+			if _, err := r.Backups.Keep(a.Conf, r.kept); err != nil {
+				_, _ = fmt.Fprintln(r.out, "Visor couldn’t keep a copy of the old file:", err)
+			}
+			return
+		}
+		_, _ = fmt.Fprintln(r.out, l)
+	}
+	res, err := r.Admin.Run(ctx, a.Op, func(l string) { came = true; line(l) })
+	if !came && res.Output != "" {
+		for _, l := range strings.Split(res.Output, "\n") {
+			line(l)
+		}
 	}
 	if err != nil {
 		return err

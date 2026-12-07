@@ -2,6 +2,8 @@ package fix
 
 import (
 	"errors"
+	"regexp"
+	"strings"
 
 	"github.com/touhidurabir/visor/internal/admin"
 	"github.com/touhidurabir/visor/internal/platform"
@@ -42,7 +44,16 @@ func adminReason(f Failure) (Explanation, bool) {
 	if !errors.As(f.Err, &ae) {
 		return Explanation{}, false
 	}
+	if installed(f.Err) || ae.Code == admin.CodeUndone {
+		return notStarted(f, ae), true
+	}
 	switch ae.Code {
+	case admin.CodeInstall:
+		return installFailed(f), true
+	case admin.CodeExists:
+		return Explanation{Title: "There is a file already", What: "Nothing was changed.", Why: "A file with that name is in the folder.", Do: "Choose another name."}, true
+	case admin.CodeWrite:
+		return Explanation{Title: "The file couldn’t be written", What: "The administrator’s part stopped while writing.", Why: "The details say why, for example a full disk.", Do: "Check that, then try again."}, true
 	case admin.CodeOther:
 		return Explanation{Title: "supervisord isn’t the same any more", What: "The supervisord you were shown has ended or was started again, so Visor changed nothing.",
 			Why: "Something else stopped or restarted it meanwhile.", Do: "Check again."}, true
@@ -61,6 +72,9 @@ func adminReason(f Failure) (Explanation, bool) {
 	case admin.CodeChanged:
 		return Explanation{Title: "The file changed meanwhile", What: "Somebody changed it after you looked, so Visor left it alone.", Why: "Saving now would lose that change.", Do: "Look again, then repeat it."}, true
 	case admin.CodeGone:
+		if ae.Op == "start-unit" {
+			return Explanation{}, false // the config check and the journal know why
+		}
 		if f.Fix == Takeover {
 			return Explanation{Title: "The old supervisord didn’t end", What: "Its programs are stopped, but it is still running itself, so Visor started nothing.",
 				Why: "It didn’t end within 30 seconds.", Do: "Try again."}, true
@@ -73,4 +87,55 @@ func adminReason(f Failure) (Explanation, bool) {
 		return e, true
 	}
 	return Explanation{}, false
+}
+
+// notStarted is the administrator's part that did its work, with a
+// supervisord that doesn't run as it should afterwards.
+func notStarted(f Failure, ae AdminError) Explanation {
+	e := Explanation{Title: "supervisord didn’t start", What: "supervisord is installed, but it didn’t start.", Why: "The details have what it said.", Do: "Check again, or look the message up."}
+	if ae.Op != "setup" {
+		e.What = "supervisord didn’t start with the change, so Visor put the old supervisord.conf back. It runs as before."
+		e.Title = "supervisord didn’t take the change"
+	} else if ae.Code == admin.CodeUndone {
+		e.Title, e.What = "Visor isn’t let in yet", "supervisord is installed and runs, but it didn’t start with the line that lets Visor in, so Visor took that out again."
+	}
+	for _, text := range []string{f.ConfigCheck, f.Journal, f.Output} {
+		if inSection.MatchString(text) || noHeader.MatchString(text) {
+			c := configMistake(text, f.Facts.Config)
+			e.Why, e.Do, e.Action, e.Arg = c.Why, c.Do, c.Action, c.Arg
+			break
+		}
+	}
+	return e
+}
+
+var (
+	lockHolder = regexp.MustCompile(`Could not get lock \S+?\.? It is held by process (\d+) \(([^)]*)\)`)
+	noPackage  = regexp.MustCompile(`Unable to locate package|has no installation candidate`)
+	aptNetwork = regexp.MustCompile(`Could not resolve|Failed to fetch|Temporary failure resolving|Could not connect|Network is unreachable`)
+)
+
+// installFailed words what the package tool said.
+func installFailed(f Failure) Explanation {
+	what := "The install didn’t finish. Nothing else was changed."
+	switch {
+	case strings.Contains(f.Output, "Could not get lock"):
+		why := "Only one program can install at a time, and another one is busy."
+		if m := lockHolder.FindStringSubmatch(f.Output); m != nil {
+			name := m[2]
+			if strings.HasPrefix(name, "unattended-upgr") {
+				name = "the system’s own updater"
+			}
+			why = "Only one program can install at a time, and " + name + " is busy."
+		}
+		return Explanation{Title: "Another program is installing software", What: "The install didn’t start. Nothing was changed.", Why: why, Do: "Wait for it to finish, then try again."}
+	case strings.Contains(f.Output, "No space left on device"):
+		return Explanation{Title: "The disk is full", What: what, Why: "There is no room left to write to.", Do: "Make some room, then try again."}
+	case aptNetwork.MatchString(f.Output):
+		return Explanation{Title: "The package couldn’t be downloaded", What: what, Why: "This computer couldn’t reach its software server.", Do: "Check your internet connection or VPN, then try again."}
+	case noPackage.MatchString(f.Output):
+		return Explanation{Title: "The package isn’t there", What: what, Why: "Your system’s software list has no supervisor package. On Ubuntu it is in “universe”, which is turned off here.",
+			Do: "Turn universe on with the command below, then try again.", Commands: "sudo add-apt-repository universe"}
+	}
+	return Explanation{Title: "The install didn’t work", What: what, Why: "Visor doesn’t know this one.", Do: "The full output is in the details. Copy it to look it up or to ask for help."}
 }

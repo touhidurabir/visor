@@ -27,11 +27,15 @@ import (
 func quietHost() fixHost {
 	return fixHost{
 		mac: true, arm: true,
-		brewAt:   func(string) string { return "" },
-		devTools: func() bool { return true },
-		loaded:   func(context.Context) bool { return false },
-		procs:    func(context.Context) ([]procs.Proc, error) { return nil, nil },
-		check:    func(context.Context, string, string) (string, bool, bool) { return "", true, true },
+		brewAt:    func(string) string { return "" },
+		devTools:  func() bool { return true },
+		loaded:    func(context.Context) bool { return false },
+		procs:     func(context.Context) ([]procs.Proc, error) { return nil, nil },
+		check:     func(context.Context, string, string) (string, bool, bool) { return "", true, true },
+		unitKnown: func(context.Context, string) bool { return false },
+		journal:   func(context.Context, string) string { return "" },
+		rootOnly:  func(string) error { return nil },
+		canAsk:    func() bool { return false },
 	}
 }
 

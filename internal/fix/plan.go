@@ -31,7 +31,7 @@ type Plan struct {
 	File, Before, After string
 	Key                 string // a hash of everything the plan does
 
-	do []action // one per step
+	do []action // one per step; the last one may do several
 }
 
 // Guide names what stands in the way when there is no plan: the page says
@@ -52,6 +52,9 @@ const (
 func (p *Plan) add(s Step, a action) {
 	p.Steps, p.do = append(p.Steps, s), append(p.do, a)
 }
+
+// more adds a step that the last action does too.
+func (p *Plan) more(s Step) { p.Steps = append(p.Steps, s) }
 
 // seal makes the key, after the last step was added.
 func (p Plan) seal() Plan {
