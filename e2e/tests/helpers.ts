@@ -37,10 +37,17 @@ export async function expectState(page: Page, fullName: string, state: string | 
   await expect(processRow(page, fullName)).toContainText(state, { timeout })
 }
 
-/** Opens a process's ⋯ menu and clicks an item. */
+/**
+ * Opens a process's ⋯ menu and clicks an item. A menu closes when its button
+ * moves, which happens while a dashboard that just opened is still filling
+ * in: then it is opened again, as a person would.
+ */
 export async function processAction(page: Page, fullName: string, item: string) {
-  await page.getByRole('button', { name: `Actions for ${fullName}` }).click()
-  await page.getByRole('menuitem', { name: new RegExp(`^${item}`) }).click()
+  const choice = page.getByRole('menuitem', { name: new RegExp(`^${item}`) })
+  await expect(async () => {
+    if (!(await choice.isVisible())) await page.getByRole('button', { name: `Actions for ${fullName}` }).click({ timeout: 5_000 })
+    await choice.click({ timeout: 2_000 })
+  }).toPass({ timeout: 20_000 })
 }
 
 /** Calls the sandbox supervisord directly (XML-RPC over its unix socket), as supervisorctl would: outside Visor. */
