@@ -83,6 +83,7 @@ const words = computed(() => {
   if (view.value?.Note) return { ...w, lede: view.value.Note }
   if (offer.value?.ID === 'open-socket') return { headline: 'Let Visor in', lede: 'supervisord keeps running as the administrator, and only you get access to it.' }
   if (situation.value === 'ready' && view.value?.Configs === 0) return { ...w, lede: 'supervisord is installed and running. It has no programs yet, so add your first one.' }
+  if (offer.value?.ID === 'setup' && !isMac()) return { ...w, lede: 'To manage this computer, Visor needs supervisord on it. Visor can set it up for you.' }
   if (offer.value?.Badge === 'Intel Mac') return { ...w, lede: 'Visor can set it up, but on this Mac it takes much longer.' }
   return w
 })

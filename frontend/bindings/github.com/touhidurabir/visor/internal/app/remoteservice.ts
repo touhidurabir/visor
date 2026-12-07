@@ -45,11 +45,29 @@ export function ConnectOnce($in: $models.ServerInput): $CancellablePromise<$mode
 }
 
 /**
+ * CreateFolder creates the folder the server's programs go in, the one the
+ * report showed, and checks again.
+ */
+export function CreateFolder(id: string): $CancellablePromise<$models.ReportView> {
+    return $Call.ByID(798917479, id);
+}
+
+/**
  * Delete closes the server's tab and removes it, its secrets and its
  * history (issues, activity) from this computer.
  */
 export function Delete(id: string): $CancellablePromise<void> {
     return $Call.ByID(552482448, id);
+}
+
+/**
+ * EnableSudo turns on Use sudo for a server. kind says where the password
+ * comes from (settings.SudoSameAsSSH, SudoOwn or SudoNone). The password is
+ * tried once, in the check that the report shows: the setting and the
+ * password are kept only when sudo accepts it.
+ */
+export function EnableSudo(id: string, kind: string, password: string): $CancellablePromise<$models.ReportView> {
+    return $Call.ByID(171095905, id, kind, password);
 }
 
 /**
@@ -119,6 +137,14 @@ export function Saved(): $CancellablePromise<settings$0.Server[] | null> {
  */
 export function SetMutes(id: string, m: settings$0.ActivityMutes): $CancellablePromise<void> {
     return $Call.ByID(3184461001, id, m);
+}
+
+/**
+ * StartSupervisord starts supervisord's service on the server and checks
+ * again. Why it didn't start is in the report's Failures.
+ */
+export function StartSupervisord(id: string): $CancellablePromise<$models.ReportView> {
+    return $Call.ByID(406339509, id);
 }
 
 /**

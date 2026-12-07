@@ -36,6 +36,8 @@ type RemoteService struct {
 	// unsaved are servers connected without saving: their tab and secrets
 	// (in memory) last until the tab closes or Visor quits.
 	unsaved map[string]unsavedServer
+	// fixing are the servers a report's action works on now.
+	fixing map[string]bool
 }
 
 type unsavedServer struct {
@@ -48,7 +50,7 @@ func NewRemoteService(hub *Hub, stateDir string, k settings.Keychain, hk remote.
 	pruneServerState(stateDir)
 	return &RemoteService{
 		hub: hub, stateDir: stateDir, keychain: k, hk: hk, prefs: prefs, probe: probeServer,
-		pending: map[string]pendingKey{}, reports: map[string]ReportView{}, unsaved: map[string]unsavedServer{},
+		pending: map[string]pendingKey{}, reports: map[string]ReportView{}, unsaved: map[string]unsavedServer{}, fixing: map[string]bool{},
 	}
 }
 

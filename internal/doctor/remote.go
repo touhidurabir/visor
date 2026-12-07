@@ -24,7 +24,9 @@ type RemoteFacts struct {
 	Groups      []string // the SSH user's groups (when the helper ran without sudo)
 	Python      string
 
-	Sudo bool // Use sudo is on
+	Sudo     bool // Use sudo is on
+	ReadOnly bool // the server is set to Read only
+	Systemd  bool // the server runs systemd, which can start supervisord
 	// SudoResult: "accepted", "nopasswd", "refused", "needs-password",
 	// "not-allowed", "needs-tty", "unconfirmed" or "" (sudo off or not reached).
 	SudoResult string
@@ -37,10 +39,12 @@ type RemoteFacts struct {
 	Via          string // forward, bridge, sudo ("" when not reached)
 	SocketError  string
 	SocketDenied bool
-	SocketOwner  string
-	SocketGroup  string
-	SocketMode   string // 0700
-	Service      string // systemd unit: supervisor (Debian) or supervisord
+	// SocketStopped: nothing listens, so supervisord isn't running.
+	SocketStopped bool
+	SocketOwner   string
+	SocketGroup   string
+	SocketMode    string // 0700
+	Service       string // systemd unit: supervisor (Debian) or supervisord
 
 	IncludeDir string
 	// IncludeFiles are the configs found there, for a command that names them.
@@ -74,6 +78,32 @@ type ReportRow struct {
 	Status string
 	Detail string
 	Fix    []FixStep
+	// Action is what Visor can do about it when the person asks: one of the
+	// Act constants, or "".
+	Action string
+}
+
+// What Visor can do from a report.
+const (
+	ActUseSudo = "use-sudo"
+	ActStart   = "start"
+	ActCreate  = "create-folder"
+)
+
+// root reports whether the helper works as root, so it may start the
+// service and create the folder.
+func (f RemoteFacts) root() bool { return f.Sudo || f.BridgeUser == "root" }
+
+// asRoot is a change only root can make: on a Read only server none, and
+// without root Use sudo comes first.
+func (f RemoteFacts) asRoot(action string) string {
+	switch {
+	case f.ReadOnly:
+		return ""
+	case !f.root():
+		return ActUseSudo
+	}
+	return action
 }
 
 // Blocked reports whether a report stops the tab from working (no
@@ -125,9 +155,11 @@ func RemoteReport(f RemoteFacts) []ReportRow {
 	case f.SudoResult == "refused":
 		sudo.Status, sudo.Detail = RowError, "sudo didn't accept the password. Visor won't try it again until you change it, so it can't lock the account."
 		sudo.Fix = []FixStep{{Text: "Check the sudo password in this server's settings (it can differ from the SSH password)."}}
+		sudo.Action = ActUseSudo
 	case f.SudoResult == "needs-password":
 		sudo.Status, sudo.Detail = RowError, "sudo asked for a password and none is saved."
 		sudo.Fix = []FixStep{{Text: "Enter the sudo password in this server's settings."}}
+		sudo.Action = ActUseSudo
 	case f.SudoResult == "not-allowed":
 		sudo.Status, sudo.Detail = RowError, loginUser(f.Login)+" may not use sudo on this server."
 		sudo.Fix = []FixStep{{Text: "Turn Use sudo off and let " + loginUser(f.Login) + " use the socket through a group (below), or ask the server's admin to allow sudo."}}
@@ -174,9 +206,15 @@ func RemoteReport(f RemoteFacts) []ReportRow {
 				User: loginUser(f.Login), Owner: f.SocketOwner, Service: f.Service, Chown: f.Chown,
 				Member: slices.Contains(f.Groups, ChownGroup(f.Chown)), Active: slices.Contains(f.Groups, ChownGroup(f.Chown)), Remote: true,
 			}).Steps...)
+		if !f.Sudo {
+			sock.Action = ActUseSudo
+		}
 	case f.SocketError != "":
 		sock.Status, sock.Detail = RowError, f.SocketError
 		sock.Fix = []FixStep{{Text: "Start supervisord on the server:", Command: "sudo systemctl start " + f.Service}}
+		if f.SocketStopped && f.Systemd {
+			sock.Action = f.asRoot(ActStart)
+		}
 	default:
 		sock.Status = RowOK
 		switch f.Via {
@@ -199,6 +237,7 @@ func RemoteReport(f RemoteFacts) []ReportRow {
 		read.Detail = fmt.Sprintf("%d of %d files in %s can't be read by %s.", f.FilesUnreadable, f.Files, f.IncludeDir, f.BridgeUser)
 		if !f.Sudo {
 			read.Fix = []FixStep{{Text: "Turn on Use sudo to read them."}}
+			read.Action = ActUseSudo
 		}
 	default:
 		read.Status = RowOK
@@ -239,7 +278,10 @@ func writeRow(f RemoteFacts) ReportRow {
 		row.Status, row.Detail = RowInfo, "supervisord.conf names no include folder, so there's nowhere to add configs."
 	case f.IncludeMissing:
 		row.Status, row.Detail = RowWarning, f.IncludeDir+" doesn't exist on the server yet."
-		row.Fix = []FixStep{{Text: "Create it on the server:", Command: "sudo mkdir -p " + shellQuote(f.IncludeDir)}}
+		row.Fix = []FixStep{{Text: "Create it on the server:", Command: "sudo mkdir " + shellQuote(f.IncludeDir)}}
+		if SafeFolder(f.IncludeDir, f.ConfigPath, "") {
+			row.Action = f.asRoot(ActCreate)
+		}
 	case f.IncludeWritable && f.Sudo:
 		row.Status, row.Detail = RowOK, "Visor adds and changes configs in "+f.IncludeDir+" through sudo."
 	case f.IncludeWritable:
@@ -247,6 +289,9 @@ func writeRow(f RemoteFacts) ReportRow {
 	default:
 		row.Status, row.Detail = RowWarning, who+" can't write "+f.IncludeDir+", so configs are read only. Processes and logs work as usual."
 		row.Fix = RemoteWriteFix(who, f)
+		if !f.Sudo {
+			row.Action = ActUseSudo
+		}
 	}
 	return row
 }

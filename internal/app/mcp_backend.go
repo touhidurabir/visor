@@ -56,9 +56,10 @@ func (b *mcpBackend) Target(_ context.Context, m mcp.Machine) (mcp.Target, error
 	}
 	diag := func() (any, error) {
 		if rep, ok := o.Remote.Report(m.ID); ok {
-			return rep, nil
+			return rep.forAI(), nil
 		}
-		return o.Remote.Recheck(m.ID)
+		rep, err := o.Remote.Recheck(m.ID)
+		return rep.forAI(), err
 	}
 	return &tabTarget{t: t.quiet(), name: m.Name, diagnose: diag, env: env}, nil
 }

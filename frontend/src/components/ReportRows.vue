@@ -2,11 +2,18 @@
 // A server report's checks, as Doctor shows its own: a mark, the title and
 // detail, the status in words, and under a failing row the steps that fix
 // it. Used by the server form (Test, a failed Connect) and Server report.
+// With `actions`, a row Visor can fix has a button, and its commands wait
+// under "Do it yourself".
 import type { ReportRow } from '../../bindings/github.com/touhidurabir/visor/internal/doctor/models'
+import type { Explanation } from '../../bindings/github.com/touhidurabir/visor/internal/fix'
 import { reportLook } from '../lib/doctor'
+import { failureRows } from '../lib/fix'
+import { actionLabel } from '../lib/report-actions'
 import CommandBlock from './CommandBlock.vue'
 
-defineProps<{ rows: ReportRow[] }>()
+const props = defineProps<{ rows: ReportRow[]; actions?: boolean; busy?: boolean; failures?: { [row: string]: Explanation | undefined } | null }>()
+const emit = defineEmits<{ act: [row: ReportRow] }>()
+const label = (r: ReportRow) => (props.actions ? actionLabel(r) : '')
 </script>
 
 <template>
@@ -16,12 +23,21 @@ defineProps<{ rows: ReportRow[] }>()
       <span class="step-text">
         <span :class="['step-title', { 't-wait': r.Status === 'skipped' }]">{{ r.Title }}</span>
         <span v-if="r.Detail" class="detail">{{ r.Detail }}</span>
-        <ol v-if="r.Fix?.length" class="fix">
-          <li v-for="(f, i) in r.Fix" :key="i">
-            <p>{{ f.Text }}</p>
-            <CommandBlock v-if="f.Command" :text="f.Command" />
-          </li>
-        </ol>
+        <span v-if="label(r)" class="act"><button type="button" class="btn" :disabled="busy" @click="emit('act', r)">{{ busy ? 'Working…' : label(r) }}</button></span>
+        <div v-if="failures?.[r.ID]" class="failed" role="alert">
+          <strong>{{ failures[r.ID]!.Title }}</strong>
+          <p v-for="[name, text] in failureRows(failures[r.ID]!)" :key="name"><span class="name">{{ name }}:</span> {{ text }}</p>
+          <details><summary>Show details</summary><pre>{{ failures[r.ID]!.Details }}</pre></details>
+        </div>
+        <component :is="label(r) ? 'details' : 'div'" v-if="r.Fix?.length" class="by-hand">
+          <summary v-if="label(r)">Do it yourself</summary>
+          <ol class="fix">
+            <li v-for="(f, i) in r.Fix" :key="i">
+              <p>{{ f.Text }}</p>
+              <CommandBlock v-if="f.Command" :text="f.Command" />
+            </li>
+          </ol>
+        </component>
       </span>
       <span :class="['badge', 'word', `b-${reportLook(r.Status).tone}`]">{{ reportLook(r.Status).word }}</span>
     </li>
@@ -42,6 +58,14 @@ defineProps<{ rows: ReportRow[] }>()
 .m-bad { background: var(--bad-soft); color: var(--bad); }
 .m-warn { background: var(--warn-soft); color: var(--warn); }
 .m-idle { background: var(--idle-soft); color: var(--idle); }
+.act { padding: 6px 0 2px; }
+.by-hand summary { padding-top: 4px; color: var(--ink2); font-size: 12.5px; cursor: pointer; }
+.failed { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; padding: 10px 12px; border-radius: 8px; background: var(--bad-soft); user-select: text; }
+.failed strong { color: var(--bad); }
+.failed p { margin: 0; line-height: 1.45; }
+.failed .name { color: var(--ink2); }
+.failed summary { color: var(--ink2); font-size: 12.5px; cursor: pointer; }
+.failed pre { margin: 6px 0 0; padding: 8px 10px; max-height: 160px; overflow: auto; border-radius: 6px; background: var(--log-bg); color: var(--log-ink); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .fix { margin: 8px 0 2px; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
 .fix p { margin: 0 0 6px; color: var(--ink2); }
 </style>

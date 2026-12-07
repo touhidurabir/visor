@@ -1023,6 +1023,16 @@ export interface ReportView {
      */
     "HostKey": HostKeyView | null;
     "AtMs": number;
+
+    /**
+     * IncludeDir is the folder for programs, which Create it… would create.
+     */
+    "IncludeDir": string;
+
+    /**
+     * Failures say why an action from this report didn't work, by row.
+     */
+    "Failures": { [_ in string]?: fix$0.Explanation } | null;
 }
 
 /**

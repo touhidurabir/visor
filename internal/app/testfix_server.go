@@ -56,3 +56,11 @@ func testFind(real func() (string, string, error)) func() (string, string, error
 	}
 	return doctor.FindIn(func() []string { return []string{filepath.Join(prefix, "bin")} })
 }
+
+// VISOR_TEST_SYSTEMD is a path that stands for /run/systemd/system on a
+// test server.
+func init() {
+	if p := os.Getenv("VISOR_TEST_SYSTEMD"); p != "" {
+		systemdRuns = p
+	}
+}

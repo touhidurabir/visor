@@ -7,6 +7,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RemoteService, type ReportView, type SavedServerView } from '../../bindings/github.com/touhidurabir/visor/internal/app'
 import Lens from '../components/Lens.vue'
+import ReportActions from '../components/ReportActions.vue'
 import ReportRows from '../components/ReportRows.vue'
 import { reportLens, reportLook } from '../lib/doctor'
 import { errorMessage, useOverview } from '../lib/overview'
@@ -20,6 +21,8 @@ const checking = ref(false)
 const failed = ref('')
 const saved = ref<SavedServerView | null>(null)
 const runs = ref(0)
+const actions = ref<InstanceType<typeof ReportActions> | null>(null)
+const working = ref(false)
 
 const host = computed(() => overview.value?.Host)
 const user = computed(() => saved.value?.Server.user || 'this user')
@@ -42,6 +45,12 @@ async function check() {
   }
 }
 
+function adopt(r: ReportView) {
+  report.value = r
+  reports.value = { ...reports.value, [id]: r }
+  runs.value++
+}
+
 async function edit() {
   const list = (await RemoteService.List()) ?? []
   serverForm.value = { server: list.find((s) => s.Server.id === id) ?? null }
@@ -55,7 +64,7 @@ onMounted(async () => {
   // Re-check a blocked tab on its own, except after a refused password or
   // key: each try would count against the server's lockout.
   timer = setInterval(() => {
-    if (blocked.value && !report.value?.Credentials && !checking.value) void check()
+    if (blocked.value && !report.value?.Credentials && !checking.value && !working.value) void check()
   }, 30_000)
 })
 onBeforeUnmount(() => clearInterval(timer))
@@ -82,9 +91,22 @@ onBeforeUnmount(() => clearInterval(timer))
         <button :class="['btn', { primary: blocked }]" type="button" :disabled="checking" @click="check">{{ checking ? 'Checking…' : 'Check again' }}</button>
       </div>
       <p v-if="failed" class="err" role="alert">{{ failed }}</p>
-      <section v-if="report" class="card checks" aria-label="Checks"><ReportRows :rows="rows" /></section>
+      <section v-if="report" class="card checks" aria-label="Checks"><ReportRows :rows="rows" actions :busy="working || checking" :failures="report.Failures" @act="actions?.run($event)" /></section>
       <p v-else-if="checking" class="muted">Checking…</p>
-      <p class="meta">Visor never runs sudo or changes the server’s files to fix these: the commands are for you or the server’s admin.</p>
+      <p class="meta">Visor changes something here only when you click it and confirm.</p>
+      <ReportActions
+        v-if="saved"
+        :id="id"
+        ref="actions"
+        :server="saved.Server.name"
+        :production="saved.Server.tag === 'production'"
+        :has-password="saved.HasPassword"
+        :unsaved="saved.Unsaved"
+        :dir="report?.IncludeDir ?? ''"
+        @report="adopt"
+        @busy="working = $event"
+        @error="failed = $event"
+      />
     </div>
   </section>
 </template>

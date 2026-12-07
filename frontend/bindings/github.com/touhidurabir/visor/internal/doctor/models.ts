@@ -19,6 +19,12 @@ export interface ReportRow {
     "Status": string;
     "Detail": string;
     "Fix": FixStep[] | null;
+
+    /**
+     * Action is what Visor can do about it when the person asks: one of the
+     * Act constants, or "".
+     */
+    "Action": string;
 }
 
 /**
