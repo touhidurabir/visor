@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,10 +14,15 @@ import (
 
 	"github.com/touhidurabir/visor/internal/config"
 	"github.com/touhidurabir/visor/internal/doctor"
+	"github.com/touhidurabir/visor/internal/fix"
 	"github.com/touhidurabir/visor/internal/remote"
 	"github.com/touhidurabir/visor/internal/settings"
 	"github.com/touhidurabir/visor/internal/supervisor"
 )
+
+// systemdRuns is there when systemd is the server's init (sd_booted(3)).
+// Tests replace it.
+var systemdRuns = "/run/systemd/system"
 
 // probeTimeout bounds a whole Test.
 const probeTimeout = 45 * time.Second
@@ -44,6 +50,22 @@ type ReportView struct {
 	Credentials bool
 	HostKey     *HostKeyView // set when the host key needs the user
 	AtMs        int64
+	// IncludeDir is the folder for programs, which Create it… would create.
+	IncludeDir string
+	// Failures say why an action from this report didn't work, by row.
+	Failures map[string]fix.Explanation
+	conf     string // supervisord.conf, as found
+}
+
+// forAI is the report for an AI tool: the checks and the commands, and
+// nothing about what Visor itself could do.
+func (r ReportView) forAI() ReportView {
+	rows := slices.Clone(r.Rows)
+	for i := range rows {
+		rows[i].Action = ""
+	}
+	r.Rows, r.Failures = rows, nil
+	return r
 }
 
 // pendingKey is a host key shown to the user, kept so Trust writes the very
@@ -144,11 +166,12 @@ func serviceFor(configPath string) string {
 func probeServer(ctx context.Context, s settings.Server, sec remote.Secrets, sudoPW string, hk remote.HostKeys) (ReportView, ssh.PublicKey) {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	f := doctor.RemoteFacts{Server: s.Name, Sudo: s.UseSudo}
+	f := doctor.RemoteFacts{Server: s.Name, Sudo: s.UseSudo, ReadOnly: s.ReadOnly}
 	credentials := false
 	done := func(key ssh.PublicKey, hkv *HostKeyView) (ReportView, ssh.PublicKey) {
 		rows := doctor.RemoteReport(f)
-		return ReportView{Rows: rows, Blocked: doctor.Blocked(rows) || hkv != nil, Credentials: credentials, HostKey: hkv, AtMs: time.Now().UnixMilli()}, key
+		return ReportView{Rows: rows, Blocked: doctor.Blocked(rows) || hkv != nil, Credentials: credentials, HostKey: hkv, AtMs: time.Now().UnixMilli(),
+			IncludeDir: f.IncludeDir, conf: f.ConfigPath}, key
 	}
 	t, err := ServerTarget(ctx, s)
 	if err != nil {
@@ -193,6 +216,9 @@ func probeServer(ctx context.Context, s settings.Server, sec remote.Secrets, sud
 		return done(nil, nil)
 	}
 	f.BridgeUser, f.Groups, f.Python = b.Hello().User, b.Hello().Groups, b.Hello().Python
+	if _, err := (remote.BridgeFS{T: files}).Stat(systemdRuns); err == nil {
+		f.Systemd = true
+	}
 
 	paths := config.PathsFor("linux")
 	if s.ConfigPath != "" {
@@ -218,6 +244,7 @@ func probeServer(ctx context.Context, s settings.Server, sec remote.Secrets, sud
 	if inv, err := config.LoadInventory(d); err == nil {
 		f.Files = len(inv.Files)
 		for _, cf := range inv.Files {
+			f.IncludeFiles = append(f.IncludeFiles, cf.Path)
 			if cf.Err != nil && errors.Is(cf.Err, fs.ErrPermission) {
 				f.FilesUnreadable++
 			}
@@ -237,8 +264,10 @@ func probeServer(ctx context.Context, s settings.Server, sec remote.Secrets, sud
 			f.SocketDenied = true
 			f.SocketOwner, f.SocketGroup, f.SocketMode = denied.Owner, denied.Group, fmt.Sprintf("%04o", denied.Mode.Perm())
 		case errors.Is(err, remote.ErrSocketMissing):
+			f.SocketStopped = true
 			f.SocketError = "There's no socket at " + strings.TrimPrefix(addr, "unix:") + ": supervisord isn't running."
 		case errors.Is(err, remote.ErrNotListening):
+			f.SocketStopped = true
 			f.SocketError = "supervisord isn't listening on " + strings.TrimPrefix(addr, "unix:") + " (it stopped and left the socket file behind)."
 		default:
 			f.SocketError = err.Error()

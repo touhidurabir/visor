@@ -69,9 +69,9 @@ watch([firstRun, () => route.name, () => route.query.connect], async ([first, na
   }
 })
 
-function finishSetup() {
+function finishSetup(to = '/') {
   firstRun.value = false
-  void router.replace('/')
+  void router.replace(to)
 }
 
 function leaveSetup(to: string) {

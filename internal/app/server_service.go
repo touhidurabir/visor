@@ -25,6 +25,8 @@ import (
 // lifecycle starts and stops the shared Runtime.
 type ServerService struct {
 	rt *Runtime
+	// asks: as ConfigService.asks.
+	asks bool
 }
 
 // NewServerService returns a service backed by rt.
@@ -353,7 +355,11 @@ func (s *ServerService) RemoveFromSupervisor(path string) (ApplyResultView, erro
 	s.rt.applyMu.Lock()
 	defer s.rt.applyMu.Unlock()
 	defer s.rt.markWrites()() // its file changes are Visor's, not outside ones
-	res, err := s.rt.removeFromSupervisor(path)
+	d := s.rt.disk()
+	if s.asks {
+		d = s.rt.uiDisk()
+	}
+	res, err := s.rt.removeFromSupervisor(path, d)
 	return toApplyResultView(res), err
 }
 

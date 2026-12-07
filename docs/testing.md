@@ -86,6 +86,7 @@ What it covers (`e2e/tests`):
 - `theme.spec.ts`: System, Light and Dark (the switch is only in Settings), in the window and the popover.
 - `connection.spec.ts`: a saved password shows as saved, can be changed and removed; with supervisord down, the dashboard and sidebar say so plainly (its own Visor on port 8777).
 - `doctor.spec.ts`: first launch, Start supervisord (it really starts one), a config supervisord refuses, no config, Doctor opening when the first connection fails. It runs its own Visors on ports 8771–8775 with fresh state.
+- `guided-mac.spec.ts`, `guided-admin.spec.ts`, `guided-linux.spec.ts`, `guided-servers.spec.ts`: Doctor's fixes and a server report's, on their own Visors (ports 8790–8811). Homebrew, the administrator and a server's `sudo` and `systemctl` are stand-ins that only the server build and the test SSH server know (`VISOR_TEST_*`): no test can reach the real ones or raise a password window. The supervisord they start is real, in the sandbox. `VISOR_SHOTS=<folder>` keeps pictures of each screen.
 
 Assertions poll (`expect(...).toHaveText`, `toPass`), never sleep, because
 the sample processes change state on their own (`flaky` dies every 20 s).
@@ -143,6 +144,34 @@ hand on a Mac before a release, with `wails3 task dev`, or the packaged app
   7. Settings → Notifications shows "Allowed"; Send a test notification shows one. Turn Visor off in System Settings → Notifications: the page says so when you come back to it.
   8. Turn off "A process can't start" (or turn Watch off for mailer-digest's config), Resolve its issue and Start it again from Visor: it goes FATAL again with no notification. supervisord not responding notifies even when no config is watched.
   9. Quit Visor, then `VISOR_SANDBOX_DIR=/tmp/visor-notify scripts/sandbox.sh down`. macOS asks only once; change the answer later in System Settings → Notifications → Visor.
+
+### Doctor's fixes on a Mac
+
+On a spare Mac, a spare account or a VM, never against a supervisord you need:
+
+- [ ] Without supervisord, with Homebrew: **Set up supervisord** shows the output as it comes and ends on "Your Mac is ready". After logging out and in, supervisord runs.
+- [ ] Cancel during the download: no `brew` process is left (`pgrep -fl brew`), and Set up works again.
+- [ ] Quit Visor during the install: it asks, and **Keep working** leaves it running.
+- [ ] Without Homebrew: **Open Homebrew's page** opens the browser. After installing it, coming back to Visor offers the setup by itself.
+- [ ] On an Intel Mac: the warning shows. Without Apple's developer tools, **Get Apple's tools** opens Apple's installer.
+- [ ] With Wi-Fi off: the card says that Homebrew couldn't download it.
+
+### Fixes that need an administrator
+
+`scripts/root-trial.sh` makes a supervisord that runs as root, with its own folder and service name, and removes it again. It never touches your real one. Build Visor first (`wails3 build`).
+
+1. `scripts/root-trial.sh by-hand`, then `scripts/root-trial.sh open`. Doctor says "supervisord won't let Visor in", names `other-user` as a program that won't start afterwards, and has no **Keep it as the administrator…**.
+   - [ ] **Run it as me**, then Cancel in macOS's window: "Nothing was changed", and `status` still shows root's.
+   - [ ] Try again with a wrong password three times: "Nothing was changed", and the password wasn't accepted.
+   - [ ] Try again with the right one (and once with Touch ID, where the Mac has it). The window says "Visor wants to stop the supervisord that runs as the administrator." After about 10 seconds supervisord runs as you, and `status` shows one supervisord and one copy of `slow.sh`.
+2. Quit Visor. `scripts/root-trial.sh down`, then `service`, then `open`. The recommended fix isn't offered, because the service isn't Homebrew's. **Change it and restart** is.
+   - [ ] Cancel: `/tmp/visor-root-trial/supervisord.conf` is as it was.
+   - [ ] With the password: Visor connects. `status` still shows root's supervisord, and the socket belongs to you.
+   - [ ] **See what changed** and **Put it back**: no password, and Doctor says "won't let Visor in" again.
+3. [ ] From an account that isn't an administrator: the window asks for an administrator's name and password.
+4. `scripts/root-trial.sh down` ends with "Gone: no process, no service file, no folder."
+
+Note the exact words of macOS's window and of any error: the numbers Visor reads (`-128`, `-60005` to `-60007`) come from Apple's headers.
 
 ## Manual remote-server checklist
 
@@ -232,6 +261,28 @@ or **.rpm** need the package installed (`sudo apt install ./bin/visor.deb`,
 - [ ] Files: Show in file manager opens Nautilus or Dolphin with the file selected; Open in file manager opens the folder; Open log in editor opens the default text editor and Visor doesn't wait for it to close.
 - [ ] Import files: Choose files… opens the GTK file chooser and takes several files (shift+click); dragging files from Nautilus or Dolphin onto any Visor page opens Import files with them, and the page never turns into the file's text.
 - [ ] Keyring: saving a password in Settings → Connection says "Saved in your keyring" (GNOME Keyring, KWallet); remove it again. With the keyring locked or absent, saving says no keyring is running and the connection still works until you quit.
-- [ ] Doctor with the distro's supervisord (**.deb**: `sudo apt install supervisor`): it finds `/etc/supervisor/supervisord.conf`; stopped (`sudo systemctl stop supervisor`), it shows `sudo systemctl enable --now supervisor` to copy; running, "won't let Visor in" with the group steps. Run them (Doctor never does), log in again: Doctor goes to "can watch, but not edit" with the `chgrp`/`chmod` command for `/etc/supervisor/conf.d`, and the dashboard says "Read-only: … belongs to root". Run it: everything is green and configs can be added.
+- [ ] Doctor sets up the distro's supervisord (**.deb** on Ubuntu, and once with the AppImage; a test machine, since it installs the package):
+  - without it (`sudo apt purge supervisor`), **Set up supervisord** raises the password window once, shows `apt`'s output, and ends on "Your computer is ready". `sudo -u nobody supervisorctl status` is still refused;
+  - closing the window and a wrong password both say "Nothing was changed". While `sudo apt-get upgrade` waits at its question, it says which program is installing;
+  - stopped (`sudo systemctl stop supervisor`), **Start supervisord** starts it. Without the `chown=` line, **Change it and restart** adds it, and **Put it back** takes it out;
+  - with a mistake in a config, Doctor names the file and nothing is started;
+  - saving, adding, importing two files, removing and restoring a config in `/etc/supervisor/conf.d` each raise one window. After closing it, the edits are still in the editor.
+- [ ] Doctor with a socket that is open to a group (`chmod=0770`, `chown=root:supervisor`): it changes nothing and shows how to join the group.
 - [ ] GNOME without the AppIndicator extension (Fedora before installing it): Doctor warns that there is no tray, with the `dnf` command.
 
+### A Fedora test machine
+
+Doctor shows Fedora's install commands and doesn't run them, because nothing was tried there yet. To get a machine to try it on:
+
+1. Download Fedora Workstation (x86_64) from <https://fedoraproject.org/workstation/download> and check it with the `CHECKSUM` file on that page.
+2. In UTM: **+** → **Virtualize** → **Linux**, choose the ISO, 4 GB of memory, 2 cores and a 25 GB disk. Network: **Shared Network**. Install it, remove the ISO and restart.
+3. In the VM: `sudo dnf install -y openssh-server && sudo systemctl enable --now sshd`, then `ip -4 addr` for its address.
+4. On your computer: `ssh-copy-id <user>@<address>`, and an entry `visor-fedora` in `~/.ssh/config`.
+5. Take a snapshot (UTM: shut down, then clone the VM), so every trial starts from a machine without supervisord.
+
+What to find out there before Doctor may install on Fedora:
+
+- `sudo dnf install -y supervisor`, then `rpm -ql supervisor`, the unit's name (`systemctl cat supervisord`), and the `chown`/`chmod` lines in `/etc/supervisord.conf`.
+- Does supervisord start with `chown=<user>` in `/etc/supervisord.conf`? `ls -lZ /run/supervisor/supervisor.sock /etc/supervisord.conf` before and after.
+- The scripts' own tests: `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o admin.test ./internal/admin`, copy `admin.test` over and run it as a normal user.
+- A save of a file in `/etc/supervisord.d`: does it keep its SELinux label (`ls -Z`)? `sudo ausearch -m avc -ts recent` must be empty.

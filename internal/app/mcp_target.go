@@ -709,7 +709,8 @@ func (g *tabTarget) SaveConfig(client string, in mcp.SaveIn) (any, error) {
 		}
 	}
 	return g.act(client, g.t.RT.expectFile(in.Path), true, func() (any, error) {
-		return g.t.Config.Save(in.Path, content, in.Hash)
+		res, err := g.t.Config.Save(in.Path, content, in.Hash)
+		return res, g.t.RT.protectedHint(err, in.Path)
 	})
 }
 
@@ -719,13 +720,15 @@ func (g *tabTarget) CreateConfig(client string, in mcp.CreateIn) (any, error) {
 	}
 	path := filepath.Join(g.t.Config.IncludeDir(), filepath.Base(in.FileName))
 	return g.act(client, g.t.RT.expectFile(path), true, func() (any, error) {
-		return g.t.Config.Create(in.FileName, in.Content)
+		res, err := g.t.Config.Create(in.FileName, in.Content)
+		return res, g.t.RT.protectedHint(err, path)
 	})
 }
 
 func (g *tabTarget) RemoveConfig(client string, in mcp.PathIn) (any, error) {
 	return g.act(client, g.t.RT.expectFile(in.Path), true, func() (any, error) {
-		return g.t.Server.RemoveFromSupervisor(in.Path)
+		res, err := g.t.Server.RemoveFromSupervisor(in.Path)
+		return res, g.t.RT.protectedHint(err, in.Path)
 	})
 }
 
@@ -743,6 +746,7 @@ func (g *tabTarget) RestoreConfig(client string, in mcp.RestoreIn) (any, error) 
 		id = removed[i].BackupID
 	}
 	return g.act(client, g.t.RT.expectFile(in.Path), true, func() (any, error) {
-		return g.t.Config.Restore(in.Path, id)
+		res, err := g.t.Config.Restore(in.Path, id)
+		return res, g.t.RT.protectedHint(err, in.Path)
 	})
 }

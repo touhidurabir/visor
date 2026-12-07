@@ -3,6 +3,28 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+Doctor no longer only shows the commands. It can do the fix, after you click it.
+
+### Added
+- **Set up supervisord from Doctor.** On a Mac with Homebrew, one button installs supervisord, creates the folder for your programs and starts it, with no password. On Ubuntu and Debian it installs the package, and your system asks for your password.
+- **Take over a supervisord that was started with sudo** (macOS). **Run it as me** stops root's copy, with time for its programs to stop, and starts yours. **Keep it as the administrator** adds one line to `supervisord.conf` so that only you get access, and can put it back.
+- **Let Visor in on Linux** without logging out: one line in `supervisord.conf`, undone by itself if supervisord doesn't start with it.
+- **Save configs only the administrator can write** (Linux). `/etc/supervisor/conf.d` stays protected, and your system asks for a password each time you save, add, import, remove or restore.
+- **Fix a server from its report:** turn on Use sudo, start supervisord, or create the config folder. Visor asks first and names the server.
+- **Programs still running from before.** When supervisord was killed, its programs can go on without it and run twice beside the new ones. Doctor lists them and can stop them.
+- **Why it failed, in plain words:** what happened, why, and what to do, with the full output behind it. A mistake in a config opens that file.
+
+### Changed
+- Visor now edits `supervisord.conf` and asks for an administrator, but only when you click a fix that says so. AI tools can do neither.
+- Doctor checks your configs with supervisord's own parser before it starts or restarts supervisord, and never stops one when it can't tell whether it would start again.
+
+### Fixed
+- Doctor's command for a config folder that isn't yours could change the owner of everything in `/etc` when the configs were beside `supervisord.conf`. It now names the config files, and shows no command where that isn't safe.
+- Doctor suggested opening the socket to every user in the `staff` group on a Mac. It now gives it to you alone.
+- Doctor could start a second supervisord when the first one's socket file was gone.
+
 ## [1.1.0] - 2026-12-07
 
 Visor no longer needs supervisord on your own computer: you can use it with remote servers alone.

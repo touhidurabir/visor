@@ -220,7 +220,11 @@ You don't run `serve.sh` by hand. It also starts `bin/visor-e2e-ssh`, a test SSH
 server on 127.0.0.1:8767 (user and password `e2e`) in front of the same sandbox,
 for the server-tab specs (`servers.spec.ts`); the task builds it. `tests/doctor.spec.ts` (ports 8771–8775)
 and the supervisord-down cases in the dashboard, connection and tray specs
-(8776–8778) start their own extra Visors with fresh state.
+(8776–8778) start their own extra Visors with fresh state. So do the `guided-*` specs (8790–8811), with
+stand-ins for Homebrew, the administrator, `sudo` and `systemctl`.
+
+To try the fixes that need an administrator by hand on a Mac, use `scripts/root-trial.sh`: a throwaway
+supervisord that runs as root. The steps are in [testing.md](testing.md#fixes-that-need-an-administrator).
 
 Visor's log is always in `e2e/visor-server.log`. More in [testing.md](testing.md#end-to-end-ui-tests).
 

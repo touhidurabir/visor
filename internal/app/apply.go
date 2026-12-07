@@ -96,10 +96,12 @@ func (r *Runtime) expectApply(groups []string) expectation {
 // the file up, stops the file's groups (waiting until they have stopped),
 // moves the file into Visor's backups (apply.RemoveBackedUp), and applies
 // the removal for those groups only. Nothing is stopped when the file
-// cannot be backed up or moved. Its processes' open issues close as
+// cannot be backed up or moved. A file only the administrator can remove
+// goes first, because the person may close the password window. Its
+// processes' open issues close as
 // removed; being the user's action, the stop opens none and notifies
 // nothing. The caller holds applyMu.
-func (r *Runtime) removeFromSupervisor(path string) (apply.Result, error) {
+func (r *Runtime) removeFromSupervisor(path string, d apply.Disk) (apply.Result, error) {
 	if _, err := r.includeFile(path); err != nil {
 		return apply.Result{}, err
 	}
@@ -110,7 +112,6 @@ func (r *Runtime) removeFromSupervisor(path string) (apply.Result, error) {
 	if err != nil {
 		return apply.Result{}, err
 	}
-	d := r.disk()
 	if err := d.CheckRemovable(path); err != nil {
 		return apply.Result{}, err
 	}
@@ -122,6 +123,12 @@ func (r *Runtime) removeFromSupervisor(path string) (apply.Result, error) {
 	}
 	var res apply.Result
 	removed := false
+	if asksFor(d, path) {
+		if _, err := apply.RemoveBackedUp(d, path, bk, b); err != nil {
+			return apply.Result{}, err
+		}
+		removed = true
+	}
 	err = r.act(expectGroups(groups...), func(ctx context.Context, c *supervisor.Client) error {
 		var errs []error
 		for _, g := range groups {
@@ -131,6 +138,11 @@ func (r *Runtime) removeFromSupervisor(path string) (apply.Result, error) {
 			}
 		}
 		if err := errors.Join(errs...); err != nil {
+			return err
+		}
+		if removed {
+			var err error
+			res, err = apply.Reload(ctx, c, groups)
 			return err
 		}
 		if _, err := apply.RemoveBackedUp(d, path, bk, b); err != nil {

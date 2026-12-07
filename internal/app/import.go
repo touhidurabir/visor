@@ -61,7 +61,7 @@ func (s *ConfigService) CheckImport(items []ImportItem) []ExplainView {
 	}
 	out := make([]ExplainView, len(items))
 	for i, it := range items {
-		ps := importProblems(s.rt.disk(), dir, items, i)
+		ps := importProblems(s.disk(), dir, items, i)
 		if i >= maxImportFiles {
 			// Past the cap: say so, without checking the text.
 			ps = append(ps, ProblemView{Level: "error", Message: fmt.Sprintf("Visor imports at most %d files at a time", maxImportFiles), Fix: "Add the others in a second import."})
@@ -173,6 +173,14 @@ func (s *ConfigService) Import(items []ImportItem, start bool) ([]ImportResultVi
 			return nil, fmt.Errorf("%w: %s has %s to fix first", ErrInvalidConfig, items[i].FileName, plural(v.SaveErrors, "problem", "problems"))
 		}
 	}
+	if asksFor(s.disk(), filepath.Join(dir, items[0].FileName)) {
+		out, err := s.importAsAdmin(dir, items)
+		s.rt.applyMu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		return s.startImported(out, start), nil
+	}
 	out := make([]ImportResultView, len(items))
 	for i, it := range items {
 		path := filepath.Join(dir, it.FileName)
@@ -181,7 +189,7 @@ func (s *ConfigService) Import(items []ImportItem, start bool) ([]ImportResultVi
 			out[i].Error = err.Error()
 			continue
 		}
-		if there, _ := s.rt.disk().Exists(path); there {
+		if there, _ := s.disk().Exists(path); there {
 			out[i].Error = fmt.Sprintf("%s already exists in %s. Choose another file name", it.FileName, dir)
 			continue
 		}
@@ -197,14 +205,18 @@ func (s *ConfigService) Import(items []ImportItem, start bool) ([]ImportResultVi
 		if err != nil {
 			out[i].Error = err.Error()
 		}
-		if there, _ := s.rt.disk().Exists(path); there {
+		if there, _ := s.disk().Exists(path); there {
 			out[i].Written = true
 		} else if !was {
 			_ = s.rt.watch.set(path, false)
 		}
 	}
 	s.rt.applyMu.Unlock()
+	return s.startImported(out, start), nil
+}
 
+// startImported starts the programs of every file that was added.
+func (s *ConfigService) startImported(out []ImportResultView, start bool) []ImportResultView {
 	if start {
 		for i := range out {
 			if !out[i].Written {
@@ -217,5 +229,5 @@ func (s *ConfigService) Import(items []ImportItem, start bool) ([]ImportResultVi
 			}
 		}
 	}
-	return out, nil
+	return out
 }

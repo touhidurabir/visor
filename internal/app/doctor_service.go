@@ -1,18 +1,19 @@
 package app
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/user"
-	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/touhidurabir/visor/internal/config"
 	"github.com/touhidurabir/visor/internal/doctor"
+	"github.com/touhidurabir/visor/internal/fix"
 	"github.com/touhidurabir/visor/internal/platform"
+	"github.com/touhidurabir/visor/internal/procs"
 	"github.com/touhidurabir/visor/internal/settings"
 )
 
@@ -28,38 +29,46 @@ type DoctorView struct {
 	IncludeDir string
 	// IncludeMissing: IncludeDir doesn't exist yet.
 	IncludeMissing bool
-	Overridden     bool     // VISOR_CONFIG sets the config path
-	Looked         []string // where Visor looked for the config
-	Moved          bool     // false: running from the disk image or a quarantine copy
-	User           string   // this Mac's user, for the commands Doctor suggests
-	Onboarded      bool
-	Notify         bool // notifications are on (the Ready toggle starts from it)
+	// FolderCommand makes the config folder and its configs this user's
+	// (macOS; "" when that wouldn't be safe).
+	FolderCommand string
+	Overridden    bool     // VISOR_CONFIG sets the config path
+	Looked        []string // where Visor looked for the config
+	Moved         bool     // false: running from the disk image or a quarantine copy
+	User          string   // this Mac's user, for the commands Doctor suggests
+	Onboarded     bool
+	Notify        bool // notifications are on (the Ready toggle starts from it)
 	// StartCommand is the command that starts supervisord ("" when it isn't
-	// stopped, isn't installed, or has no socket to reach). CanStart: Visor
-	// runs it itself (Start supervisord); false for a config that keeps
-	// supervisord in the foreground (Foreground), which launchd should run.
+	// stopped, isn't installed, or has no socket to reach). Foreground: the
+	// config keeps supervisord in the foreground, so launchd should run it
+	// and Visor doesn't.
 	StartCommand string
-	CanStart     bool
 	Foreground   bool
-	// StartFailure says why the last Start supervisord didn't work.
-	StartFailure *StartFailure
+	// Fixes are what Visor can do about the situation, the best one first.
+	// Guide is what stands in the way when it can't.
+	Fixes []fix.Plan
+	Guide *GuideView
+	// Note is what a fix that worked left to know.
+	Note string
+	// Failure says why the last fix didn't work, or which config mistake
+	// stops supervisord from starting.
+	Failure *fix.Explanation
+	// Left are programs that run on without a supervisord, also when all is
+	// well otherwise. LeftKey names this list for StopLeft, and LeftCommand
+	// stops those that aren't this user's ("" when all are).
+	Left        []LeftView
+	LeftKey     string
+	LeftCommand string
+	// Doubled are the supervisords that run this config when there are two
+	// or more ("process 4120, of root").
+	Doubled []string
 	// Linux is the Linux advice (nil on macOS).
 	Linux *LinuxAdvice
 }
 
-// StartFailure is what Visor knows when supervisord didn't start: the
-// command, what it printed, and the end of supervisord's own log.
-type StartFailure struct {
-	Command string
-	Output  string
-	Error   string
-	LogPath string
-	Log     string
-}
-
 // DoctorService runs Doctor's checks (internal/doctor) against this Mac,
 // saves a config the person points it to, and finishes first-run setup.
-// It never runs sudo and writes nothing but Visor's own settings.
+// A fix runs only when the person clicks it (Fix).
 type DoctorService struct {
 	rt       *Runtime
 	settings *SettingsService
@@ -67,27 +76,29 @@ type DoctorService struct {
 
 	find      func() (path, version string, err error) // supervisord on the login PATH
 	moved     func() bool
-	brewAt    func(prefix string) string // a Homebrew prefix's brew, or ""
-	start     func(context.Context, doctor.StartPlan, []string) (string, error)
+	fixes     fixHost          // what the fixes ask this computer
 	startWait time.Duration    // how long a started supervisord gets to answer
 	host      func() hostFacts // the Linux facts behind LinuxAdvice
+	emit      func(name string, data any)
+	openURL   func(string) error
+	terminal  func(text string) error
+
+	mu      sync.Mutex
+	running *fixRun     // the fix that runs now, nil when none does
+	opened  *openedConf // the change Put it back would undo
 }
 
 // NewDoctorService returns a DoctorService. login may be nil.
 func NewDoctorService(rt *Runtime, s *SettingsService, login *LoginItemService) *DoctorService {
 	return &DoctorService{
 		rt: rt, settings: s, login: login,
-		find: doctor.FindIn(platform.LoginPATH), moved: platform.Moved,
-		brewAt: func(prefix string) string {
-			p := filepath.Join(prefix, "bin", "brew")
-			if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
-				return p
-			}
-			return ""
-		},
-		start:     doctor.RunStart,
+		find: testFind(doctor.FindIn(platform.LoginPATH)), moved: platform.Moved,
+		fixes:     realFixHost(),
 		startWait: 10 * time.Second,
 		host:      realHostFacts,
+		emit:      WailsEmit,
+		openURL:   openInBrowser,
+		terminal:  showInTerminal,
 	}
 }
 
@@ -97,17 +108,33 @@ const pingTimeout = 3 * time.Second
 // Run runs the checks now. When Visor is used with remote servers only and
 // supervisord turns out to answer, this computer is in use from now on.
 func (s *DoctorService) Run() DoctorView {
-	v, _, _ := s.check()
-	answers := v.Situation == string(doctor.Ready) || v.Situation == string(doctor.NotWritable)
-	if answers && s.rt.Settings().RemoteOnly {
+	v := s.look().view
+	if answers(v) && s.rt.Settings().RemoteOnly {
 		_ = s.rt.Reconnect() // turns RemoteOnly off; the view says what was found either way
 	}
 	return v
 }
 
-// check runs the checks and also returns how Start supervisord would start
-// it (nil when it can't) and supervisord's log file.
-func (s *DoctorService) check() (DoctorView, *doctor.StartPlan, string) {
+func answers(v DoctorView) bool {
+	return v.Situation == string(doctor.Ready) || v.Situation == string(doctor.NotWritable)
+}
+
+// checked is one run of the checks: what the page shows and what a fix is
+// planned from.
+type checked struct {
+	view   DoctorView
+	report doctor.Report
+	d      config.Discovery
+	bin    string           // supervisord, "" when it wasn't found
+	inv    config.Inventory // the included files
+	all    config.Inventory // with the programs of supervisord.conf itself
+	// Set by look.
+	left  []procs.Left
+	alive []procs.Supervisord
+}
+
+// check runs the checks. It plans nothing and looks at no process.
+func (s *DoctorService) check() checked {
 	cur := s.rt.Settings()
 	env := s.settings.envPath
 	var (
@@ -143,6 +170,9 @@ func (s *DoctorService) check() (DoctorView, *doctor.StartPlan, string) {
 			return doctor.Ping(pingTimeout)(d)
 		},
 		Writable: platform.DirWritable,
+		Asks: func(dir string) bool {
+			return s.fixes.canAsk() && s.fixes.rootOnly(dir) == nil && s.fixes.rootOnly(found.ConfigPath) == nil
+		},
 		Exists: func(dir string) bool {
 			fi, err := os.Stat(dir)
 			return err == nil && fi.IsDir()
@@ -169,58 +199,35 @@ func (s *DoctorService) check() (DoctorView, *doctor.StartPlan, string) {
 		family = h.Distro.Family
 		v.Linux = linuxAdvice(h, r, found, v.User)
 	}
-	// Only a stopped supervisord that Visor found and could then reach.
-	if r.Situation != doctor.Down || bin == "" || found.Transport == nil {
-		return v, nil, found.LogFile
+	c := checked{report: r, d: found, bin: bin}
+	if found.ConfigPath != "" {
+		c.inv, _ = config.LoadInventory(found)
+		c.all, _ = config.LoadAll(found)
 	}
-	// A system service is started with systemctl, by the person: show it.
-	if v.Linux != nil {
-		if plan, ok := doctor.PlanSystemStart(found, family); ok {
-			v.StartCommand = plan.Command
-			return v, nil, found.LogFile
+	if r.Situation == doctor.NotWritable && !r.IncludeMissing {
+		v.FolderCommand = folderCommand(c, r.IncludeDir)
+	}
+	// Only a stopped supervisord that Visor found and could then reach.
+	if r.Situation == doctor.Down && bin != "" && found.Transport != nil {
+		if cmd, ok := doctor.PlanSystemStart(found, family); ok && v.Linux != nil {
+			v.StartCommand = cmd // a system service: systemctl starts it
+		} else {
+			v.StartCommand, _ = fix.StartCommand(found, bin, s.fixes.brews())
+			v.Foreground = found.NoDaemon
 		}
 	}
-	plan, ok := doctor.PlanStart(found, bin, s.brewAt)
-	v.StartCommand, v.CanStart, v.Foreground = plan.Command, ok, found.NoDaemon
-	if !ok {
-		return v, nil, found.LogFile
-	}
-	return v, &plan, found.LogFile
+	c.view = v
+	return c
 }
 
-// StartSupervisord starts a stopped supervisord as this user (never sudo)
-// and runs the checks again once it answers. When it doesn't start, the
-// view's StartFailure says what the command printed and shows the end of
-// supervisord's log.
-func (s *DoctorService) StartSupervisord() (DoctorView, error) {
-	v, plan, logPath := s.check()
-	if plan == nil {
-		return v, nil // nothing to start
+// folderCommand is the command that gives this user the include folder.
+func folderCommand(c checked, dir string) string {
+	var files []string
+	for _, f := range c.inv.Files {
+		files = append(files, f.Path)
 	}
-	mark := doctor.LogSize(logPath) // show only what this start writes
-	// Visor starts it: "supervisord is back" is Visor's doing.
-	done := s.rt.recordAct(expectation{daemon: true}, minRestartGrace)
-	defer done()
-	out, err := s.start(context.Background(), *plan, platform.LoginPATH())
-	if err == nil {
-		for deadline := time.Now().Add(s.startWait); ; time.Sleep(300 * time.Millisecond) {
-			if v, _, _ = s.check(); v.Situation != string(doctor.Down) || !time.Now().Before(deadline) {
-				break
-			}
-		}
-	}
-	if err == nil && v.Situation != string(doctor.Down) {
-		_ = s.rt.Reconnect() // the dashboard picks it up now, not at the next poll
-		return v, nil
-	}
-	f := &StartFailure{Command: plan.Command, Output: out, LogPath: logPath, Log: doctor.LogSince(logPath, mark, 20)}
-	if err != nil {
-		f.Error = err.Error()
-	} else {
-		f.Error = fmt.Sprintf("the command finished, but supervisord didn't answer within %s", s.startWait.Round(time.Second))
-	}
-	v.StartFailure = f
-	return v, nil
+	home, _ := os.UserHomeDir()
+	return doctor.FolderCommand(dir, c.d.ConfigPath, home, files)
 }
 
 // credentials are the username and password Visor connects with: the ones

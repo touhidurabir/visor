@@ -23,8 +23,12 @@ export function saveErrorText(e: unknown, file: string): string {
   switch (classifySaveError(e)) {
     case 'changed':
       return `${file} changed on disk after you opened it, so Visor did not save over it.`
-    case 'readonly':
+    case 'readonly': {
+      // Why the administrator can't write it either (internal/app/admin_save.go).
+      const why = /config folder is not writable: ((?:somebody other|.* is larger than).*)$/s.exec(e instanceof Error ? e.message : String(e))
+      if (why) return `Visor can’t write ${file}: ${why[1]}.`
       return `Visor can’t write ${file}: the file or its folder is read-only for you.`
+    }
     case 'invalid': {
       const text = e instanceof Error ? e.message : String(e)
       const m = /config has errors: (.*)$/s.exec(text)

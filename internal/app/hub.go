@@ -42,10 +42,22 @@ type Tab struct {
 func newTab(rt *Runtime, emit func(string, any), logPrefix string) *Tab {
 	l := NewLogService(rt, emit)
 	l.prefix = logPrefix
+	// These are Visor's own window's: they may ask for the administrator.
+	// quiet's never do.
+	server, conf := NewServerService(rt), NewConfigService(rt)
+	server.asks, conf.asks = true, true
 	return &Tab{
-		RT: rt, Server: NewServerService(rt), Config: NewConfigService(rt),
+		RT: rt, Server: server, Config: conf,
 		Issue: NewIssueService(rt), Log: l, Inbox: NewInboxService(rt),
 	}
+}
+
+// quiet is the tab for an AI tool: the same, but nothing in it can raise a
+// password window.
+func (t *Tab) quiet() *Tab {
+	q := *t
+	q.Server, q.Config = NewServerService(t.RT), NewConfigService(t.RT)
+	return &q
 }
 
 // HubOptions configure a Hub.

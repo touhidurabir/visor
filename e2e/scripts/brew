@@ -1,0 +1,36 @@
+#!/bin/sh
+# A stand-in for Homebrew in the UI tests (helpers.ts standInBrew). It lives
+# in <prefix>/bin and changes nothing outside <prefix>.
+prefix=$(cd "$(dirname "$0")/.." && pwd)
+real=$(command -v supervisord)
+echo "$*" >> "$prefix/calls"
+case "$1" in
+install)
+	echo "==> Fetching supervisor"
+	i=0
+	while [ $i -lt "${VISOR_TEST_BREW_SECONDS:-2}" ]; do i=$((i + 1)); sleep 1; echo "==> Pouring supervisor, part $i"; done
+	if [ -f "$prefix/no-network" ]; then
+		echo "curl: (6) Could not resolve host: ghcr.io" >&2
+		echo 'Error: Failed to download resource "supervisor"' >&2
+		exit 1
+	fi
+	mkdir -p "$prefix/etc"
+	cat > "$prefix/etc/supervisord.conf" <<EOF
+[unix_http_server]
+file=$prefix/s.sock
+[supervisord]
+pidfile=$prefix/etc/supervisord.pid
+logfile=$prefix/supervisord.log
+childlogdir=$prefix
+[rpcinterface:supervisor]
+supervisor.rpcinterface_factory = supervisor.rpcinterface:make_main_rpcinterface
+[include]
+files=$prefix/etc/supervisor.d/*.ini
+EOF
+	ln -sf "$real" "$prefix/bin/supervisord"
+	;;
+services)
+	"$real" -c "$prefix/etc/supervisord.conf"
+	echo "==> Successfully started \`supervisor\` (label: homebrew.mxcl.supervisor)"
+	;;
+esac

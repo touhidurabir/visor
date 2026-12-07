@@ -47,13 +47,13 @@ func SystemConfig(conf string) bool {
 }
 
 // PlanSystemStart is the start for a stopped supervisord whose config is
-// the system's: a systemctl command, shown and never run (it needs sudo).
-// ok is false for any other config, which PlanStart handles.
-func PlanSystemStart(d config.Discovery, f platform.Family) (StartPlan, bool) {
+// the system's: a systemctl command, as a person would type it. ok is false
+// for any other config, which internal/fix starts.
+func PlanSystemStart(d config.Discovery, f platform.Family) (command string, ok bool) {
 	if !SystemConfig(d.ConfigPath) {
-		return StartPlan{}, false
+		return "", false
 	}
-	return StartPlan{Command: "sudo systemctl enable --now " + PackagesFor(f).Service}, true
+	return "sudo systemctl enable --now " + PackagesFor(f).Service, true
 }
 
 // SocketFacts are what the root-socket fix depends on.
@@ -89,6 +89,14 @@ type FixStep struct {
 	Text, Command string
 }
 
+// quoteUser quotes a user for a shell. "$USER" stands for whoever pastes it.
+func quoteUser(u string) string {
+	if u == "$USER" {
+		return u
+	}
+	return shellQuote(u)
+}
+
 // supervisorGroup is the group the setup fix gives the socket to.
 const supervisorGroup = "supervisor"
 
@@ -106,7 +114,7 @@ func GroupFix(s SocketFacts) RootFix {
 	}
 	restart := FixStep{Text: "Restart supervisord so the socket is made again with them.", Command: "sudo systemctl restart " + s.Service}
 	relogin := FixStep{Text: "Log out and back in (or restart), so your session has the new group. Then open Visor again."}
-	join := FixStep{Text: "Add yourself to that group.", Command: fmt.Sprintf("sudo usermod -aG %s %s", group, user)}
+	join := FixStep{Text: "Add yourself to that group.", Command: fmt.Sprintf("sudo usermod -aG %s %s", shellQuote(group), quoteUser(user))}
 	create := "Create the group and add yourself to it."
 	if s.Remote {
 		relogin.Text = "Then check again: each connection is a new SSH login, so it has the group."
@@ -117,7 +125,7 @@ func GroupFix(s SocketFacts) RootFix {
 	case group == "" || group == "root" || group == owner:
 		return RootFix{Variant: "setup", Group: supervisorGroup, Steps: []FixStep{
 			{Text: "In supervisord.conf, under [unix_http_server], let a group use the socket:", Command: "chmod=0770\nchown=" + owner + ":" + supervisorGroup},
-			{Text: create, Command: fmt.Sprintf("sudo groupadd -f %s && sudo usermod -aG %s %s", supervisorGroup, supervisorGroup, user)},
+			{Text: create, Command: fmt.Sprintf("sudo groupadd -f %s && sudo usermod -aG %s %s", supervisorGroup, supervisorGroup, quoteUser(user))},
 			restart,
 			relogin,
 		}}
@@ -146,6 +154,7 @@ func ChownGroup(chown string) string {
 // FolderFacts are what the fix for a config folder root owns depends on.
 type FolderFacts struct {
 	Dir, User string
+	Conf      string // supervisord.conf: the fix never opens its own folder
 	// Group is the socket's group from chown= ("" when unset: the fix
 	// uses the supervisor group). Member: the user is in it (/etc/group);
 	// Active: this session has it.
@@ -161,6 +170,9 @@ func WritableFix(f FolderFacts) []FixStep {
 	if f.Dir == "" {
 		return nil
 	}
+	if !SafeFolder(f.Dir, f.Conf, "") {
+		return []FixStep{{Text: unsafeFolderText}}
+	}
 	group := f.Group
 	if group == "" || group == "root" {
 		group = supervisorGroup
@@ -172,9 +184,9 @@ func WritableFix(f FolderFacts) []FixStep {
 	q := shellQuote(f.Dir)
 	var steps []FixStep
 	if !f.Member {
-		steps = append(steps, FixStep{Text: "Create the " + group + " group if it isn't there, and add yourself to it.", Command: fmt.Sprintf("sudo groupadd -f %s && sudo usermod -aG %s %s", group, group, user)})
+		steps = append(steps, FixStep{Text: "Create the " + group + " group if it isn't there, and add yourself to it.", Command: fmt.Sprintf("sudo groupadd -f %s && sudo usermod -aG %s %s", shellQuote(group), shellQuote(group), quoteUser(user))})
 	}
-	steps = append(steps, FixStep{Text: "Let the group write the folder.", Command: "sudo chgrp " + group + " " + q + " && sudo chmod g+w " + q})
+	steps = append(steps, FixStep{Text: "Let the group write the folder.", Command: "sudo chgrp " + shellQuote(group) + " " + q + " && sudo chmod g+w " + q})
 	if !f.Active {
 		steps = append(steps, FixStep{Text: "Log out and back in (or restart), so your session has the group. Then open Visor again."})
 	}

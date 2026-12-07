@@ -121,7 +121,7 @@ func doctorOn(t *testing.T, start settings.Settings) (*DoctorService, *Runtime, 
 	d := NewDoctorService(rt, NewSettingsService(rt, stateDir, "", nil, nil), nil)
 	d.find = func() (string, string, error) { return "/opt/homebrew/bin/supervisord", "4.2.5", nil }
 	d.moved = func() bool { return true }
-	d.brewAt = func(string) string { return "" }
+	d.fixes = quietHost()
 	return d, rt, stateDir
 }
 

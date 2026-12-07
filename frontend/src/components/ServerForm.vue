@@ -20,6 +20,7 @@ import { serverTabs } from '../lib/tabs'
 import { showToast } from '../lib/toast'
 import DialogShell from './DialogShell.vue'
 import MuteChoices from './MuteChoices.vue'
+import ReportActions from './ReportActions.vue'
 import ReportRows from './ReportRows.vue'
 
 const props = defineProps<{ editing: SavedServerView | null; report?: ReportView }>()
@@ -56,6 +57,23 @@ const saving = ref(false)
 const error = ref('')
 const testedIn = ref(0)
 const result = ref<HTMLElement>()
+// A saved server that couldn't connect can be fixed from its report. A Test
+// is about the form as it is, which isn't saved, so it only shows the rows.
+const actions = ref<InstanceType<typeof ReportActions> | null>(null)
+const working = ref(false)
+const fixable = computed(() => reportFrom.value === 'connect' && !!form.id)
+
+/** The report after one of its buttons: Use sudo may be on now, so the form must not turn it off again. */
+async function fixed(r: ReportView) {
+  report.value = r
+  const now = ((await RemoteService.List().catch(() => null)) ?? []).find((s) => s.Server.id === form.id)
+  if (!now) return
+  form.useSudo = now.Server.useSudo
+  form.sudoPassword = now.Server.sudoPassword
+  saved.sudo = now.HasSudoPassword
+  touched.sudo = false
+  emit('saved', now.Server)
+}
 
 // A new server is saved by a Connect that fails: the form edits it from then on.
 const title = computed(() => (e?.Unsaved ? `Save ${e.Server.name}` : e || form.id ? `Edit ${form.name}` : 'Add a server'))
@@ -64,7 +82,7 @@ const isOpen = computed(() => !!form.id && serverTabs.value.some((t) => t.id ===
 const heading = computed(() => {
   if (!report.value) return ''
   if (report.value.HostKey?.Status === 'unknown') return 'Waiting for you to trust the host key'
-  if (reportFrom.value === 'connect') return 'Visor couldn’t connect'
+  if (reportFrom.value === 'connect') return passed.value ? `${form.name} is ready` : 'Visor couldn’t connect'
   return passed.value ? 'Test passed' : 'Test found a problem'
 })
 
@@ -317,7 +335,20 @@ async function chooseKey() {
         <h3 id="sf-test">{{ heading }}</h3>
         <span v-if="reportFrom === 'test'" class="meta">just now · {{ testedIn.toFixed(1) }} s</span>
       </div>
-      <ReportRows :rows="report.Rows ?? []" />
+      <ReportRows :rows="report.Rows ?? []" :actions="fixable" :busy="working" :failures="report.Failures" @act="actions?.run($event)" />
+      <ReportActions
+        v-if="fixable"
+        :id="form.id"
+        ref="actions"
+        :server="form.name"
+        :production="form.tag === 'production'"
+        :has-password="saved.password || !!secrets.password"
+        :unsaved="!!e?.Unsaved"
+        :dir="report.IncludeDir"
+        @report="fixed"
+        @busy="working = $event"
+        @error="error = $event"
+      />
     </section>
     <p v-if="error" class="err" role="alert">{{ error }}</p>
 

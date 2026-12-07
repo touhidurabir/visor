@@ -103,7 +103,7 @@ func TestRemoteReportWriteRow(t *testing.T) {
 	}
 	all := strings.Join(cmds, "\n")
 	if !strings.Contains(r.Fix[0].Text, "Use sudo") || !strings.Contains(all, "usermod -aG supervisor deploy") ||
-		!strings.Contains(all, "chgrp -R supervisor /etc/supervisor/conf.d && sudo chmod -R g+w") {
+		!strings.Contains(all, "chgrp -h supervisor /etc/supervisor/conf.d && sudo chmod g+w") {
 		t.Fatalf("fix: %+v", r.Fix)
 	}
 	if Blocked(RemoteReport(f)) {
@@ -113,13 +113,53 @@ func TestRemoteReportWriteRow(t *testing.T) {
 	// Already in the folder's group: only the chmod, no reconnect.
 	f.IncludeGroup, f.Groups = "deploy", []string{"deploy", "www-data"}
 	r = status(RemoteReport(f), "write")
-	if len(r.Fix) != 2 || !strings.Contains(r.Fix[1].Command, "chgrp -R deploy") {
+	if len(r.Fix) != 2 || !strings.Contains(r.Fix[1].Command, "chgrp -h deploy") {
 		t.Fatalf("member fix: %+v", r.Fix)
 	}
 
 	f = base
 	f.IncludeMissing = true
-	if r := status(RemoteReport(f), "write"); r.Status != RowWarning || !strings.Contains(r.Fix[0].Command, "mkdir -p") {
+	if r := status(RemoteReport(f), "write"); r.Status != RowWarning || !strings.Contains(r.Fix[0].Command, "sudo mkdir /etc/supervisor/conf.d") {
 		t.Errorf("missing: %+v", r)
+	}
+}
+
+func TestRemoteReportActions(t *testing.T) {
+	base := RemoteFacts{Login: "deploy@h:22", HostKey: "SHA256:x", BridgeUser: "deploy", ConfigPath: "/etc/supervisor/supervisord.conf",
+		Service: "supervisor", Socket: "unix:/run/supervisor.sock", IncludeDir: "/etc/supervisor/conf.d", IncludeChecked: true, Systemd: true}
+	with := func(change func(*RemoteFacts)) RemoteFacts {
+		f := base
+		change(&f)
+		return f
+	}
+	stopped := func(f *RemoteFacts) { f.SocketError, f.SocketStopped = "supervisord isn't running", true }
+	for name, c := range map[string]struct {
+		f         RemoteFacts
+		row, want string
+	}{
+		"denied":                     {with(func(f *RemoteFacts) { f.SocketDenied = true }), "socket", ActUseSudo},
+		"denied with sudo":           {with(func(f *RemoteFacts) { f.SocketDenied, f.Sudo, f.SudoResult = true, true, "accepted" }), "socket", ""},
+		"stopped, no sudo":           {with(stopped), "socket", ActUseSudo},
+		"stopped, sudo":              {with(func(f *RemoteFacts) { stopped(f); f.Sudo, f.SudoResult = true, "accepted" }), "socket", ActStart},
+		"stopped, logged in as root": {with(func(f *RemoteFacts) { stopped(f); f.BridgeUser = "root" }), "socket", ActStart},
+		"stopped, Read only":         {with(func(f *RemoteFacts) { stopped(f); f.Sudo, f.SudoResult, f.ReadOnly = true, "accepted", true }), "socket", ""},
+		"stopped, no systemd":        {with(func(f *RemoteFacts) { stopped(f); f.Sudo, f.SudoResult, f.Systemd = true, "accepted", false }), "socket", ""},
+		"another socket problem":     {with(func(f *RemoteFacts) { f.SocketError, f.Sudo, f.SudoResult = "x", true, "accepted" }), "socket", ""},
+		"no folder, no sudo":         {with(func(f *RemoteFacts) { f.IncludeMissing = true }), "write", ActUseSudo},
+		"no folder, sudo":            {with(func(f *RemoteFacts) { f.IncludeMissing, f.Sudo, f.SudoResult = true, true, "accepted" }), "write", ActCreate},
+		"no folder, Read only": {with(func(f *RemoteFacts) {
+			f.IncludeMissing, f.Sudo, f.SudoResult, f.ReadOnly = true, true, "accepted", true
+		}), "write", ""},
+		"a system folder": {with(func(f *RemoteFacts) {
+			f.IncludeMissing, f.Sudo, f.SudoResult, f.IncludeDir = true, true, "accepted", "/etc"
+		}), "write", ""},
+		"not writable":       {with(func(*RemoteFacts) {}), "write", ActUseSudo},
+		"unreadable configs": {with(func(f *RemoteFacts) { f.Files, f.FilesUnreadable = 2, 1 }), "read", ActUseSudo},
+		"a refused password": {with(func(f *RemoteFacts) { f.Sudo, f.SudoResult = true, "refused" }), "sudo", ActUseSudo},
+		"may not use sudo":   {with(func(f *RemoteFacts) { f.Sudo, f.SudoResult = true, "not-allowed" }), "sudo", ""},
+	} {
+		if got := status(RemoteReport(c.f), c.row).Action; got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
 	}
 }

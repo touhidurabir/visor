@@ -10,6 +10,9 @@ import type { Events } from "@wailsio/runtime";
 import type * as app$0 from "../../../../touhidurabir/visor/internal/app/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as fix$0 from "../../../../touhidurabir/visor/internal/fix/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as mcp$0 from "../../../../touhidurabir/visor/internal/mcp/models.js";
 
 declare module "@wailsio/runtime" {
@@ -17,6 +20,7 @@ declare module "@wailsio/runtime" {
         interface CustomEvents {
             "visor:activity": app$0.ActivityView;
             "visor:files-dropped": app$0.DroppedFileView[] | null;
+            "visor:fix": fix$0.Progress;
             "visor:issue-opened": app$0.IssueView;
             "visor:log": app$0.LogChunkView;
             "visor:login-item": app$0.LoginItemView;

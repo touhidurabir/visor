@@ -72,6 +72,12 @@ func (b Backups) Save(path string, removed bool) (Backup, error) {
 
 // save stores data as a backup of path, taken at now (moved on by a
 // nanosecond at a time until the ID is free).
+// Keep stores data as a backup of path: what the administrator's script
+// found there before it changed it.
+func (b Backups) Keep(path string, data []byte) (Backup, error) {
+	return b.save(filepath.Clean(path), data, false, time.Now())
+}
+
 func (b Backups) save(path string, data []byte, removed bool, now time.Time) (Backup, error) {
 	if b.Dir == "" {
 		return Backup{}, errors.New("no backups folder set")

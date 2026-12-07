@@ -2,7 +2,11 @@
 
 package app
 
-import "github.com/touhidurabir/visor/internal/platform"
+import (
+	"os"
+
+	"github.com/touhidurabir/visor/internal/platform"
+)
 
 // testHostFacts: the server build (UI tests) words Linux Doctor as on
 // Ubuntu with a tray, whatever machine runs the tests, so the specs see
@@ -12,6 +16,7 @@ func testHostFacts() (hostFacts, bool) {
 		Distro:   platform.Distro{ID: "ubuntu", Name: "Ubuntu", Family: platform.FamilyDebian},
 		TrayHost: true,
 		Desktop:  "ubuntu:GNOME",
+		System:   os.Getenv("VISOR_TEST_PREFIX"),
 		InGroup:  func(string) (bool, bool) { return false, false },
 	}, true
 }
