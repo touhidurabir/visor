@@ -3,6 +3,10 @@ import { computed, effectScope, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppShell from './components/AppShell.vue'
 import Doctor from './views/Doctor.vue'
+import { DoctorService } from '../bindings/github.com/touhidurabir/visor/internal/app'
+import { landing } from './lib/connection'
+import { errorMessage } from './lib/overview'
+import { showToast } from './lib/toast'
 import { useOverview } from './lib/overview'
 import { loadSettings } from './lib/settings'
 import { currentTab, LOCAL } from './lib/tabs'
@@ -28,27 +32,42 @@ watch(
     loadSettings()
       .then((v) => (firstRun.value = !v.Settings.onboarded))
       .catch(() => (firstRun.value = false))
-    openDoctorIfDown()
+    openWhereNeeded()
   },
   { immediate: true },
 )
 
 /**
- * When the first connection after launch fails, an onboarded Visor opens on
- * Doctor instead of an empty dashboard. Only from the dashboard, and once.
+ * An onboarded Visor opens on Remote servers when this computer isn't set
+ * up, and on Doctor when its first connection fails, instead of an empty
+ * dashboard (lib/connection.ts landing). Only from the dashboard, and once.
  */
-function openDoctorIfDown() {
+function openWhereNeeded() {
   const scope = effectScope()
   scope.run(() => {
     const { overview } = useOverview()
     watch([overview, firstRun], ([v, first]) => {
-      const server = v?.Server
-      if (first === null || !server || server.Health === 'unknown') return
+      const to = landing(v?.Server)
+      if (first === null || to === undefined) return
       queueMicrotask(() => scope.stop()) // decided once: stop listening
-      if (!server.Reachable && first === false && route.name === 'dashboard' && currentTab.value === 'local') void router.replace('/doctor')
+      if (to && first === false && route.name === 'dashboard' && currentTab.value === LOCAL) void router.replace(to)
     })
   })
 }
+
+// Going to Remote servers from first-run Doctor (its button, or Connect to a
+// Server… in a menu) finishes setup without this computer's supervisord. If
+// that can't be saved, the app still opens for this launch.
+watch([firstRun, () => route.name], async ([first, name]) => {
+  if (!first || leftSetup.value || name !== 'servers') return
+  try {
+    await DoctorService.FinishRemote()
+    firstRun.value = false
+  } catch (e) {
+    leftSetup.value = true
+    showToast(errorMessage(e), 'error')
+  }
+})
 
 function finishSetup() {
   firstRun.value = false

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ServerView } from '../../bindings/github.com/touhidurabir/visor/internal/app'
-import { connectionBadge, connectionProblem, isDown } from './connection'
+import { connectionBadge, connectionProblem, isDown, landing } from './connection'
 
 const server = (s: Partial<ServerView>) => ({ Reachable: false, Health: 'error', Error: '', ...s }) as ServerView
 const line = (s: Partial<ServerView>) => connectionProblem(server(s))!.line.map((x) => x.text).join('')
@@ -94,5 +94,17 @@ describe('connectionBadge', () => {
     expect(connectionBadge(connectionProblem(server({ Reachable: true, Health: 'ok' })))).toBeNull()
     expect(connectionBadge(connectionProblem(server({ Health: 'unknown' })))).toBeNull()
     expect(connectionBadge(null)).toBeNull()
+  })
+})
+
+describe('landing', () => {
+  it('waits until this computer’s first answer is known', () => {
+    expect(landing(null)).toBeUndefined()
+    expect(landing(server({ Health: 'unknown' }))).toBeUndefined()
+  })
+  it('is Remote servers when this computer isn’t set up, Doctor when it broke, else the dashboard', () => {
+    expect(landing(server({ Health: 'unknown', NotSetUp: true }))).toBe('/servers')
+    expect(landing(server({ Health: 'error', Error: NOT_RUNNING }))).toBe('/doctor')
+    expect(landing(server({ Reachable: true, Health: 'ok' }))).toBeNull()
   })
 })

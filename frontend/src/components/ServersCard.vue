@@ -6,7 +6,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { VisorOverview } from '../../bindings/events'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { RemoteService, type SavedServerView } from '../../bindings/github.com/touhidurabir/visor/internal/app'
 import { errorMessage } from '../lib/overview'
 import { platform, secretStore } from '../lib/platform'
@@ -15,11 +15,14 @@ import { serverTabs } from '../lib/tabs'
 import { showToast } from '../lib/toast'
 import ConfirmDialog from './ConfirmDialog.vue'
 
-const props = defineProps<{ maxServers: number }>()
+// localInUse: this computer's supervisord is set up too.
+const props = defineProps<{ maxServers: number; localInUse: boolean }>()
 const emit = defineEmits<{ limit: [n: number] }>()
 const router = useRouter()
 
+const route = useRoute()
 const list = ref<SavedServerView[]>([])
+const loaded = ref(false)
 const failed = ref('')
 const deleting = ref<SavedServerView | null>(null)
 const limit = ref(String(props.maxServers))
@@ -33,8 +36,22 @@ async function load() {
   } catch (e) {
     failed.value = errorMessage(e)
   }
+  loaded.value = true
 }
-onMounted(load)
+
+// Connect from the popover or Doctor arrives as /servers?connect=<id>. The
+// address loses it first, so a reload never connects again; an id that is
+// no saved server does nothing.
+async function connectAsked() {
+  const id = route.query.connect
+  if (id === undefined) return
+  await router.replace('/servers')
+  await load()
+  const s = list.value.find((x) => x.Server.id === id)
+  if (s) open(s)
+}
+onMounted(() => (route.query.connect === undefined ? load() : connectAsked()))
+watch(() => route.query.connect, connectAsked)
 // The form saves elsewhere; reload when it closes, and when tabs open or close.
 watch(serverForm, (f) => (f ? undefined : void load()))
 watch(() => serverTabs.value.length, () => void load())
@@ -100,18 +117,25 @@ const status = (s: SavedServerView): [string, string] => (isOpen(s) ? (STATUS[co
 </script>
 
 <template>
-  <section class="card servers" aria-labelledby="servers-title">
+  <section v-if="loaded && !failed && !list.length" class="card servers first" aria-labelledby="first-title">
+    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="7" rx="1.5" /><rect x="3" y="13" width="18" height="7" rx="1.5" /><path d="M7 7.5h.01M7 16.5h.01" />
+    </svg>
+    <h2 id="first-title" class="card-title">Add your first server</h2>
+    <p class="muted">You need its address and an SSH user. Keys, your SSH config and passwords all work.</p>
+    <button class="btn primary lg" type="button" @click="serverForm = { server: null }">Add a server…</button>
+  </section>
+  <section v-else class="card servers" aria-labelledby="servers-title">
     <div class="head">
       <h2 id="servers-title" class="card-title">Saved servers</h2>
       <label class="limit muted">
         Connected at once, at most
         <input v-model="limit" class="input num" inputmode="numeric" aria-label="Servers connected at once" @change="setLimit" @keydown.enter="setLimit" />
-        <span class="meta">({{ platform().local }} doesn’t count)</span>
+        <span v-if="localInUse" class="meta">({{ platform().local }} doesn’t count)</span>
       </label>
       <button class="btn sm" type="button" @click="serverForm = { server: null }">Add a server…</button>
     </div>
     <p v-if="failed" class="err">{{ failed }}</p>
-    <p v-else-if="!list.length" class="empty muted">No servers yet. Add one to manage its supervisord over SSH, in a tab beside {{ platform().local }}.</p>
     <template v-else>
       <div class="srv th-row" aria-hidden="true"><span class="th">Name</span><span class="th">Connects as</span><span class="th">Options</span><span class="th end">Status</span></div>
       <div v-for="s in list" :key="s.Server.id" class="srv" :data-server="s.Server.name">
@@ -126,7 +150,7 @@ const status = (s: SavedServerView): [string, string] => (isOpen(s) ? (STATUS[co
         <span class="act">
           <span :class="status(s)[1]" data-testid="server-status" :title="reconnecting(s) ? 'The connection dropped. Visor keeps trying to reconnect.' : undefined">{{ status(s)[0] }}</span>
           <button v-if="reconnecting(s)" class="btn sm" type="button" :aria-label="`Retry connecting to ${s.Server.name}`" @click="retry(s)">Retry</button>
-          <button class="btn sm" type="button" :disabled="opening.includes(s.Server.id)" @click="open(s)">{{ opening.includes(s.Server.id) ? 'Connecting…' : isOpen(s) ? 'Show' : 'Connect' }}</button>
+          <button :class="['btn sm', { primary: !isOpen(s) }]" type="button" :disabled="opening.includes(s.Server.id)" @click="open(s)">{{ opening.includes(s.Server.id) ? 'Connecting…' : isOpen(s) ? 'Show' : 'Connect' }}</button>
           <button class="btn sm" type="button" :aria-label="`${s.Unsaved ? 'Save' : 'Edit'} ${s.Server.name}`" @click="serverForm = { server: s }">{{ s.Unsaved ? 'Save…' : 'Edit' }}</button>
           <button v-if="s.Unsaved" class="btn sm quiet" type="button" :aria-label="`Close ${s.Server.name}`" @click="closeServer(router, s.Server.id)">Close</button>
           <button v-else class="btn sm quiet danger" type="button" :aria-label="`Delete ${s.Server.name}`" @click="deleting = s">Delete</button>
@@ -163,7 +187,11 @@ const status = (s: SavedServerView): [string, string] => (isOpen(s) ? (STATUS[co
 .opts { display: flex; flex-wrap: wrap; gap: 4px; }
 .act { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
 .act > span { font-size: 12.5px; font-weight: 600; margin-right: 4px; }
-.empty, .err, .foot { margin: 0; padding: 10px 18px 14px; }
+.first { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 56px 24px; text-align: center; color: var(--ink); }
+.first svg { color: var(--ink3); }
+.first h2, .first p { margin: 0; }
+.first p { max-width: 46ch; }
+.err, .foot { margin: 0; padding: 10px 18px 14px; }
 .err { color: var(--bad); }
 .foot { border-top: 1px solid var(--line); }
 @container (max-width: 700px) {

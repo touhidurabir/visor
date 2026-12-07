@@ -213,9 +213,9 @@ export interface Visor {
  * state folder under the e2e sandbox (which serve.sh removes); stop() ends
  * it by its own process handle.
  */
-export async function startVisor(name: string, port: number, config: string, onboarded = false, platform: Platform = 'linux'): Promise<Visor> {
+export async function startVisor(name: string, port: number, config: string, onboarded = false, platform: Platform = 'linux', keep = false): Promise<Visor> {
   const dir = path.join(SANDBOX, `doctor-${name}`)
-  fs.rmSync(dir, { recursive: true, force: true })
+  if (!keep) fs.rmSync(dir, { recursive: true, force: true }) // keep: a relaunch, on the state the last run left
   fs.mkdirSync(path.join(dir, 'state'), { recursive: true })
   if (onboarded) fs.writeFileSync(path.join(dir, 'state', 'settings.json'), '{"onboarded":true}\n')
   const child: ChildProcess = spawn(BIN, [], {
@@ -350,4 +350,17 @@ export async function mcpCall(token: string, tool: string, args: Record<string, 
 /** The MCP page's token (the page must be open). */
 export async function mcpToken(page: Page): Promise<string> {
   return page.getByLabel('Access token').inputValue()
+}
+
+/** Fills Add a server for the e2e SSH server (bin/visor-e2e-ssh) in front of the sandbox supervisord. */
+export async function fillServerForm(page: Page, name: string): Promise<Locator> {
+  const form = page.getByRole('dialog', { name: 'Add a server' })
+  await form.getByLabel('Name', { exact: true }).fill(name)
+  await form.getByLabel('Host', { exact: true }).fill('127.0.0.1')
+  await form.getByLabel('Port', { exact: true }).fill('8767')
+  await form.getByLabel('User', { exact: true }).fill('e2e')
+  await form.getByLabel('Password', { exact: true }).fill('e2e')
+  await form.getByText('Advanced: config path, jump host, notifications').click()
+  await form.getByLabel('Config path').fill('/tmp/visor-e2e/supervisord.conf')
+  return form
 }
