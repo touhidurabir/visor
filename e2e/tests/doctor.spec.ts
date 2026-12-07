@@ -57,10 +57,11 @@ test.describe('Doctor', () => {
       expect(await stepWords(page)).toEqual(['Done', 'Done', 'Needs attention', 'Done', 'Waiting'])
       await expect(page.getByText('Nothing is listening on s.sock')).toBeVisible()
       await expect(page.getByText('1 thing to fix')).toBeVisible()
-      await expect(page.getByText(`supervisord -c ${conf}`)).toBeVisible()
-      // The root-socket help opens in place.
-      await page.getByRole('button', { name: 'supervisord runs as root?' }).click()
-      await expect(page.getByText('Run supervisord as yourself (recommended)')).toBeVisible()
+      // What it will do, above the checks, with the command for who wants it.
+      const offer = page.getByRole('region', { name: 'Start supervisord' })
+      await expect(offer.getByText('Start it as you')).toBeVisible()
+      await offer.getByText('Show the commands').click()
+      await expect(offer.locator('code')).toHaveText(`supervisord -c ${conf}`)
 
       await page.getByRole('button', { name: 'Start supervisord' }).click()
       await expect(page.getByRole('heading', { name: words.ready })).toBeVisible({ timeout: 20_000 })
@@ -122,18 +123,25 @@ test.describe('Doctor', () => {
     }
   })
 
-  test('supervisord won’t start: shows what it said and the end of its log', async ({ page }) => {
+  test('a config mistake stops it before anything runs: Doctor says which and opens the file', async ({ page }) => {
     test.setTimeout(60_000)
-    const conf = downConfig('doctor-broken-conf', '\n[program:broken]\nautostart=true\n')
+    const conf = downConfig('doctor-broken-conf')
+    const ini = conf.replace('supervisord.conf', 'conf.d/queue-worker.ini')
+    fs.writeFileSync(ini, '[program:queue-worker]\nautostart=true\n')
     const visor = await startVisor('broken', 8775, conf)
     try {
       await page.goto(visor.url + '/#/')
-      await page.getByRole('button', { name: 'Start supervisord' }).click({ timeout: 15_000 })
-      const failure = page.getByRole('alert').filter({ hasText: 'supervisord didn’t start' })
-      await expect(failure).toBeVisible({ timeout: 20_000 })
-      // supervisord's own words, not the command line or a tip.
+      await expect(page.getByRole('heading', { name: 'supervisord didn’t start' })).toBeVisible({ timeout: 15_000 })
+      const failure = page.getByRole('alert', { name: 'Fix the config, then start again' })
+      await expect(failure).toContainText('The program “queue-worker” has no command')
+      await failure.getByText('Show details').click()
       await expect(failure).toContainText('does not specify a command')
-      await expect(page.getByRole('heading', { name: 'supervisord isn’t running' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Start supervisord' })).toHaveCount(0)
+      // Mended in another program: the offer is back, and it starts.
+      fs.writeFileSync(ini, '[program:queue-worker]\ncommand=sleep 600\n')
+      await failure.getByRole('button', { name: 'Start again' }).click()
+      await page.getByRole('button', { name: 'Start supervisord' }).click()
+      await expect(page.getByRole('heading', { name: words.ready })).toBeVisible({ timeout: 20_000 })
     } finally {
       await visor.stop()
       await stopSupervisord(conf)
