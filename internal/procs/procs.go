@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -28,7 +30,14 @@ const psTimeout = 10 * time.Second
 func List(ctx context.Context) ([]Proc, error) {
 	ctx, cancel := context.WithTimeout(ctx, psTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "/bin/ps", "-axww", "-o", "pid=,ppid=,uid=,command=").Output()
+	cmd := exec.CommandContext(ctx, "/bin/ps", "-axww", "-o", "pid=,ppid=,uid=,command=")
+	// An app opened from Finder has no LANG, and ps garbles what isn't ASCII.
+	locale := "C.UTF-8"
+	if runtime.GOOS == "darwin" {
+		locale = "en_US.UTF-8"
+	}
+	cmd.Env = append(os.Environ(), "LC_ALL="+locale)
+	out, err := cmd.Output()
 	if err != nil {
 		return nil, err
 	}
@@ -80,6 +89,7 @@ type Supervisord struct {
 	Proc
 	Config string
 	bin    string // the supervisord file it was started from
+	args   string // what follows it
 }
 
 // Supervisords are the supervisords among ps: the program itself, or Python
@@ -87,15 +97,23 @@ type Supervisord struct {
 func Supervisords(ps []Proc) []Supervisord {
 	var out []Supervisord
 	for _, p := range ps {
-		word, rest := cutWord(p.Command)
-		if strings.HasPrefix(strings.ToLower(filepath.Base(word)), "python") {
-			word, rest = cutWord(rest)
-			for strings.HasPrefix(word, "-") {
-				word, rest = cutWord(rest)
+		bin, args := program(p.Command)
+		if strings.HasPrefix(strings.ToLower(filepath.Base(bin)), "python") {
+			for strings.HasPrefix(args, "-") {
+				var flag string
+				if flag, args = cutWord(args); flag == "-m" {
+					if bin, args = cutWord(args); bin == "supervisor.supervisord" {
+						bin = "supervisord"
+					}
+					break
+				}
+			}
+			if bin != "supervisord" {
+				bin, args = program(args)
 			}
 		}
-		if filepath.Base(word) == "supervisord" {
-			out = append(out, Supervisord{Proc: p, Config: configArg(rest), bin: word})
+		if filepath.Base(bin) == "supervisord" {
+			out = append(out, Supervisord{Proc: p, Config: configArg(args), bin: bin, args: args})
 		}
 	}
 	return out
@@ -106,62 +124,104 @@ func cutWord(s string) (word, rest string) {
 	return word, strings.TrimLeft(rest, " ")
 }
 
-// configArg is the config path in supervisord's arguments. ps joins them
-// with spaces, so a path with a space runs up to the next option.
-func configArg(args string) string {
-	s := " " + args
-	for _, opt := range []string{" --configuration=", " --configuration ", " -c"} {
-		_, v, ok := strings.Cut(s, opt)
-		if !ok {
-			continue
+// program cuts the program off a command line. ps joins the arguments with
+// spaces, so a path with a space in it is the shortest one that is a file.
+func program(command string) (path, args string) {
+	if strings.HasPrefix(command, "/") {
+		for i, tries := 0, 0; i < len(command) && tries < 12; tries++ {
+			n := strings.IndexByte(command[i:], ' ')
+			if n < 0 {
+				i = len(command)
+			} else {
+				i += n
+			}
+			if fi, err := os.Stat(command[:i]); err == nil && fi.Mode().IsRegular() {
+				return command[:i], strings.TrimLeft(command[i:], " ")
+			}
+			i++
 		}
-		v = strings.TrimLeft(v, " ")
-		if i := strings.Index(v, " -"); i >= 0 {
-			v = v[:i]
-		}
-		return strings.TrimSpace(v)
 	}
-	return ""
+	return cutWord(command)
+}
+
+// confOption is supervisord's option for its config: alone, behind others
+// that take no value (-nc), or in full.
+var (
+	confOption = regexp.MustCompile(`(?:^| )(?:-[nstkvh]*c|--configuration)(?: +|=|)`)
+	nextOption = regexp.MustCompile(` +--?[A-Za-z]`)
+)
+
+// configArg is the config path in supervisord's arguments, up to the next
+// option.
+func configArg(args string) string {
+	m := confOption.FindStringIndex(args)
+	if m == nil {
+		return ""
+	}
+	v := args[m[1]:]
+	if n := nextOption.FindStringIndex(v); n != nil {
+		v = v[:n[0]]
+	}
+	return strings.TrimSpace(v)
+}
+
+// names reports whether args give exactly conf as the config, whatever
+// characters are in its path.
+func names(args, conf string) bool {
+	for _, m := range confOption.FindAllStringIndex(args, -1) {
+		if rest, ok := strings.CutPrefix(args[m[1]:], conf); ok && (strings.TrimSpace(rest) == "" || nextOption.FindStringIndex(rest) != nil && nextOption.FindStringIndex(rest)[0] == 0) {
+			return true
+		}
+	}
+	return false
 }
 
 // Using are the supervisords that run the config at conf, whoever owns
 // them. cwd says which folder a process works in ("" when that is hidden:
-// another user's). When a relative path can't be followed for that reason,
-// a config with the same name counts: starting a second supervisord is
-// worse than asking about one too many.
+// another user's). Where a relative path can't be followed, because the
+// folder is hidden or the process has left it since, a config with the same
+// name counts: starting a second supervisord is worse than asking about one
+// too many.
 func Using(ps []Proc, conf string, cwd func(pid int) string) []Supervisord {
-	conf = real(conf)
+	resolved := real(conf)
 	var out []Supervisord
 	for _, s := range Supervisords(ps) {
-		paths := []string{s.Config}
-		if s.Config == "" {
-			// Where supervisord looks by itself, in its order.
-			here := filepath.Dir(filepath.Dir(s.bin))
-			paths = []string{filepath.Join(here, "etc", "supervisord.conf"), filepath.Join(here, "supervisord.conf"),
-				"supervisord.conf", "etc/supervisord.conf", "/etc/supervisord.conf", "/etc/supervisor/supervisord.conf"}
-		}
-		for _, p := range paths {
-			if !filepath.IsAbs(p) {
-				dir := cwd(s.PID)
-				if dir == "" {
-					if filepath.Base(p) == filepath.Base(conf) {
-						out = append(out, s)
-						break
-					}
-					continue
-				}
-				p = filepath.Join(dir, p)
-			}
-			if real(p) == conf {
-				out = append(out, s)
-				break
-			}
-			if _, err := os.Stat(p); err == nil {
-				break // it uses this one, and that isn't ours
-			}
+		if names(s.args, conf) || names(s.args, resolved) || uses(s, resolved, cwd) {
+			out = append(out, s)
 		}
 	}
 	return out
+}
+
+func uses(s Supervisord, conf string, cwd func(pid int) string) bool {
+	paths := []string{s.Config}
+	if s.Config == "" {
+		// Where supervisord looks by itself, in its order.
+		here := filepath.Dir(filepath.Dir(s.bin))
+		paths = []string{filepath.Join(here, "etc", "supervisord.conf"), filepath.Join(here, "supervisord.conf"),
+			"supervisord.conf", "etc/supervisord.conf", "/etc/supervisord.conf", "/etc/supervisor/supervisord.conf"}
+	}
+	for _, p := range paths {
+		full := p
+		if !filepath.IsAbs(p) {
+			dir := cwd(s.PID)
+			full = filepath.Join(dir, p)
+			_, err := os.Stat(full)
+			if sameName := filepath.Base(p) == filepath.Base(conf); dir == "" || err != nil && s.Config != "" {
+				if sameName {
+					return true
+				}
+				continue
+			}
+		}
+		if real(full) == conf {
+			return true
+		}
+		if _, err := os.Stat(full); err == nil {
+			return false // it uses this one, and that isn't ours
+		}
+	}
+	return false
 }
 
 func real(p string) string {
