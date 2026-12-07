@@ -26,6 +26,9 @@ type Plan struct {
 	Warnings            []string
 	Left                []procs.Left `json:"-"` // programs left running that a start would double
 	Commands            string
+	// File, Before and After are the config a plan changes, for the page's
+	// diff ("" when it changes none).
+	File, Before, After string
 	Key                 string // a hash of everything the plan does
 
 	do []action // one per step
@@ -52,7 +55,7 @@ func (p *Plan) add(s Step, a action) {
 // seal makes the key, after the last step was added.
 func (p Plan) seal() Plan {
 	h := sha256.New()
-	_, _ = fmt.Fprintf(h, "%s\n%s\n%+v\n%q\n", p.ID, p.Commands, p.Steps, p.Warnings)
+	_, _ = fmt.Fprintf(h, "%s\n%s\n%+v\n%q\n%q\n", p.ID, p.Commands, p.Steps, p.Warnings, []string{p.File, p.Before, p.After})
 	for _, a := range p.do {
 		_, _ = fmt.Fprintf(h, "%T %+v\n", a, a)
 	}

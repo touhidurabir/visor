@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/touhidurabir/visor/internal/admin"
+	"github.com/touhidurabir/visor/internal/apply"
 	"github.com/touhidurabir/visor/internal/procs"
 )
 
@@ -42,6 +44,10 @@ type Result struct {
 	Step   string // the title of the step that failed
 	Err    error
 	Output string // the end of everything the steps printed
+	// Undone: an earlier step's change was taken back. NotUndone says why
+	// one couldn't be.
+	Undone    bool
+	NotUndone error
 }
 
 // ErrAlive means a supervisord with this config runs already.
@@ -56,33 +62,61 @@ const (
 	pipeWait = 3 * time.Second
 )
 
+// Env is what a plan's steps need from Visor.
+type Env struct {
+	// Path is the PATH its commands get: the login shell's, so programs
+	// supervisord starts find Homebrew's tools.
+	Path    []string
+	Admin   admin.Runner  // asks for the administrator; nil when a plan has no such step
+	Backups apply.Backups // where a changed supervisord.conf is kept
+	// Check is CheckConfig.
+	Check func(ctx context.Context, supervisord, conf string) (out string, ok, ran bool)
+}
+
 // runner is what an action works with.
 type runner struct {
-	path []string // the login shell's PATH
-	out  *output
+	Env
+	out *output
+	// undo takes back what earlier steps did, newest last. It runs when a
+	// later step fails.
+	undo []func(ctx context.Context) error
+	// watched are root's supervisord and everything below it, before the
+	// step that stops it.
+	watched []procs.Proc
 }
 
 type action interface {
 	run(ctx context.Context, r *runner) error
 }
 
-// Run runs p's steps in order and stops at the first that fails. path is
-// the PATH its commands get: the login shell's, so programs supervisord
-// starts find Homebrew's tools.
-func Run(ctx context.Context, p Plan, path []string, emit func(Progress)) Result {
+// Run runs p's steps in order and stops at the first that fails, after
+// taking back what can be taken back.
+func Run(ctx context.Context, p Plan, env Env, emit func(Progress)) Result {
 	out := &output{}
+	r := &runner{Env: env, out: out}
 	for i, a := range p.do {
 		step := i
 		out.begin(func(text string) { emit(Progress{Fix: p.ID, Step: step, State: "run", Output: text}) })
 		emit(Progress{Fix: p.ID, Step: i, State: "run"})
-		err := a.run(ctx, &runner{path: path, out: out})
+		err := a.run(ctx, r)
 		if err == nil {
 			err = ctx.Err()
 		}
 		out.flush()
 		if err != nil {
 			emit(Progress{Fix: p.ID, Step: i, State: "failed"})
-			return Result{Step: p.Steps[i].Title, Err: err, Output: out.kept()}
+			res := Result{Step: p.Steps[i].Title, Err: err}
+			for j := len(r.undo) - 1; j >= 0; j-- {
+				// Not ctx: a cancelled fix takes its changes back too.
+				if uerr := r.undo[j](context.WithoutCancel(ctx)); uerr != nil {
+					_, _ = fmt.Fprintf(out, "%v\n", uerr)
+					res.NotUndone = uerr
+				} else {
+					res.Undone = true
+				}
+			}
+			res.Output = out.kept()
+			return res
 		}
 		emit(Progress{Fix: p.ID, Step: i, State: "done"})
 	}
@@ -177,8 +211,8 @@ func (c command) run(ctx context.Context, r *runner) error {
 	cmd := exec.CommandContext(ctx, c.Path, c.Args...)
 	cmd.Dir = os.TempDir()
 	cmd.Env = os.Environ()
-	if len(r.path) > 0 {
-		cmd.Env = append(cmd.Env, "PATH="+strings.Join(r.path, string(os.PathListSeparator)))
+	if len(r.Path) > 0 {
+		cmd.Env = append(cmd.Env, "PATH="+strings.Join(r.Path, string(os.PathListSeparator)))
 	}
 	cmd.Env = append(cmd.Env, c.Env...)
 	cmd.Stdout, cmd.Stderr = r.out, r.out
@@ -194,6 +228,18 @@ func (c command) run(ctx context.Context, r *runner) error {
 		return ctx.Err()
 	}
 	return err
+}
+
+// sequence is a step with several actions.
+type sequence []action
+
+func (s sequence) run(ctx context.Context, r *runner) error {
+	for _, a := range s {
+		if err := a.run(ctx, r); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // makeDir creates the folder programs go in.

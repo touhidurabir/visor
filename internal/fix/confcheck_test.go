@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// conf writes a supervisord.conf with one include file and returns it.
-func writeConf(t *testing.T, program string) (conf, include string) {
+// testConf writes a supervisord.conf with one include file and returns it.
+func testConf(t *testing.T, program string) (conf, include string) {
 	t.Helper()
 	dir := t.TempDir()
 	conf, include = filepath.Join(dir, "supervisord.conf"), filepath.Join(dir, "conf.d", "a.ini")
@@ -33,7 +33,7 @@ func realSupervisord(t *testing.T) string {
 		t.Skip("supervisord not installed")
 	}
 	if _, _, ran := func() (string, bool, bool) {
-		c, _ := writeConf(t, "")
+		c, _ := testConf(t, "")
 		return CheckConfig(context.Background(), bin, c)
 	}(); !ran {
 		t.Skip("this supervisord has no Python first line")
@@ -51,7 +51,7 @@ func TestCheckConfig(t *testing.T) {
 		"user":       {"[program:a]\ncommand=/bin/cat\nuser=nobodyatall\n", "Invalid user name"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			conf, _ := writeConf(t, c.program)
+			conf, _ := testConf(t, c.program)
 			out, ok, ran := CheckConfig(context.Background(), bin, conf)
 			if !ran || ok != (c.says == "") || !strings.Contains(out, c.says) {
 				t.Errorf("out %q, ok %v, ran %v", out, ok, ran)
@@ -68,7 +68,7 @@ func TestCheckConfig(t *testing.T) {
 // doesn't make the config wrong.
 func TestCheckConfigDoesNotJudgeEnvironmentNames(t *testing.T) {
 	bin := realSupervisord(t)
-	conf, _ := writeConf(t, "[program:a]\ncommand=/bin/cat %(ENV_ONLY_SUPERVISORD_HAS_IT)s\n")
+	conf, _ := testConf(t, "[program:a]\ncommand=/bin/cat %(ENV_ONLY_SUPERVISORD_HAS_IT)s\n")
 	if out, _, ran := CheckConfig(context.Background(), bin, conf); ran {
 		t.Errorf("judged it: %s", out)
 	}
@@ -76,7 +76,7 @@ func TestCheckConfigDoesNotJudgeEnvironmentNames(t *testing.T) {
 
 func TestCheckConfigRunsOnlyPython(t *testing.T) {
 	dir := t.TempDir()
-	conf, _ := writeConf(t, "")
+	conf, _ := testConf(t, "")
 	for name, first := range map[string]string{"shell": "#!/bin/sh", "nothing": "", "missing python": "#!/nope/python3"} {
 		bin := filepath.Join(dir, "supervisord")
 		if err := os.WriteFile(bin, []byte(first+"\ntouch "+dir+"/ran\n"), 0o700); err != nil {

@@ -24,6 +24,16 @@ const (
 	Setup  ID = "setup"  // install supervisord and start it
 	Start  ID = "start"  // start a stopped one
 	Folder ID = "folder" // create the folder programs go in
+	// OwnFolder makes a config folder that isn't this user's theirs, inside
+	// a folder that is.
+	OwnFolder ID = "own-folder"
+	UndoConf  ID = "undo-conf" // put supervisord.conf back as it was
+)
+
+// The fixes that ask for the administrator.
+const (
+	Takeover   ID = "takeover"    // run root's supervisord as this user
+	OpenSocket ID = "open-socket" // let this user in, keep it as root's
 )
 
 // Action is the one button an explanation can have.
@@ -39,6 +49,9 @@ type Explanation struct {
 	Title, What, Why, Do string
 	Action               Action
 	Arg, Details         string
+	// Commands do the same by hand, where Visor couldn't ask for the
+	// administrator.
+	Commands string
 }
 
 // Failure is what is known about a fix that failed.
@@ -51,7 +64,12 @@ type Failure struct {
 	ConfigCheck string
 	Log         string // supervisord's log since the fix began
 	Journal     string // the system service's journal (Linux)
-	Facts       Facts
+	// Undone: an earlier step's change was taken back. NotUndone: it
+	// couldn't be.
+	Undone    bool
+	NotUndone error
+	Commands  string // the plan's commands, for doing it by hand
+	Facts     Facts
 }
 
 // Facts are what Visor could see itself after the failure.
@@ -78,6 +96,12 @@ func Explain(f Failure) Explanation {
 	}
 	if e.Action == "" {
 		e.Action = Retry
+	}
+	switch {
+	case f.NotUndone != nil:
+		e.What += " The old supervisord.conf couldn’t be put back: its copy is in Visor’s backups."
+	case f.Undone && f.Fix == OpenSocket:
+		e.What += " Visor put the old supervisord.conf back."
 	}
 	var parts []string
 	for _, p := range []string{f.Output, f.ConfigCheck, f.Log, f.Journal} {
@@ -147,6 +171,9 @@ var known = []struct {
 const fixConfig = "Fix the config, then start again"
 
 func explain(f Failure) Explanation {
+	if e, ok := adminReason(f); ok {
+		return e
+	}
 	if f.ConfigCheck != "" {
 		return configMistake(f.ConfigCheck, f.Facts.Config)
 	}

@@ -37,7 +37,7 @@ func (e *events) add(p Progress) { e.mu.Lock(); e.all = append(e.all, p); e.mu.U
 func TestRunStepsInOrder(t *testing.T) {
 	dir := t.TempDir()
 	var e events
-	r := Run(context.Background(), planOf(sh("echo one"), sh("echo two >&2; exit 3"), sh("touch "+dir+"/three")), nil, e.add)
+	r := Run(context.Background(), planOf(sh("echo one"), sh("echo two >&2; exit 3"), sh("touch "+dir+"/three")), Env{}, e.add)
 	if r.Err == nil || r.Step != "step 2" || r.Output != "one\ntwo" {
 		t.Errorf("%+v", r)
 	}
@@ -52,7 +52,7 @@ func TestRunStepsInOrder(t *testing.T) {
 func TestRunStreamsWithoutFlooding(t *testing.T) {
 	var e events
 	begin := time.Now()
-	r := Run(context.Background(), planOf(sh("i=0; while [ $i -lt 20000 ]; do i=$((i+1)); echo line number $i; done")), nil, e.add)
+	r := Run(context.Background(), planOf(sh("i=0; while [ $i -lt 20000 ]; do i=$((i+1)); echo line number $i; done")), Env{}, e.add)
 	if r.Err != nil || len(r.Output) > keepOutput || !strings.HasSuffix(r.Output, "line number 20000") {
 		t.Fatalf("err %v, %d bytes kept", r.Err, len(r.Output))
 	}
@@ -86,7 +86,7 @@ func TestCancelReachesChildren(t *testing.T) {
 		cancel()
 	}()
 	begin := time.Now()
-	r := Run(ctx, planOf(sh("/bin/sh -c 'echo $$ > "+dir+"/pid; while :; do sleep 0.1; done' & wait")), nil, func(Progress) {})
+	r := Run(ctx, planOf(sh("/bin/sh -c 'echo $$ > "+dir+"/pid; while :; do sleep 0.1; done' & wait")), Env{}, func(Progress) {})
 	if !errors.Is(r.Err, context.Canceled) || time.Since(begin) > 5*time.Second {
 		t.Fatalf("%v after %s", r.Err, time.Since(begin))
 	}
@@ -105,7 +105,7 @@ func TestCancelReachesChildren(t *testing.T) {
 // the command has ended.
 func TestRunDoesNotWaitForADaemon(t *testing.T) {
 	begin := time.Now()
-	r := Run(context.Background(), planOf(sh("(sleep 30 &) ; echo started")), nil, func(Progress) {})
+	r := Run(context.Background(), planOf(sh("(sleep 30 &) ; echo started")), Env{}, func(Progress) {})
 	if r.Err != nil || r.Output != "started" || time.Since(begin) > 10*time.Second {
 		t.Errorf("%+v after %s", r, time.Since(begin))
 	}
@@ -114,7 +114,7 @@ func TestRunDoesNotWaitForADaemon(t *testing.T) {
 func TestRunEnvironment(t *testing.T) {
 	c := sh(`echo "$HOMEBREW_NO_AUTO_UPDATE$NONINTERACTIVE$HOMEBREW_NO_ASK$HOMEBREW_NO_ENV_HINTS $PATH"; cat; echo end`)
 	c.Env = brewEnv
-	r := Run(context.Background(), planOf(c), []string{"/usr/bin", "/bin"}, func(Progress) {})
+	r := Run(context.Background(), planOf(c), Env{Path: []string{"/usr/bin", "/bin"}}, func(Progress) {})
 	if r.Output != "1111 /usr/bin:/bin\nend" {
 		t.Errorf("%q", r.Output)
 	}
@@ -123,7 +123,7 @@ func TestRunEnvironment(t *testing.T) {
 func TestRunTimeout(t *testing.T) {
 	c := sh("sleep 30")
 	c.Timeout = 200 * time.Millisecond
-	if r := Run(context.Background(), planOf(c), nil, func(Progress) {}); !errors.Is(r.Err, context.DeadlineExceeded) {
+	if r := Run(context.Background(), planOf(c), Env{}, func(Progress) {}); !errors.Is(r.Err, context.DeadlineExceeded) {
 		t.Errorf("%+v", r)
 	}
 }
@@ -135,7 +135,7 @@ func TestMoveAside(t *testing.T) {
 		if err := os.WriteFile(log, []byte(want), 0o400); err != nil {
 			t.Fatal(err)
 		}
-		if r := Run(context.Background(), planOf(moveAside{[]string{log, log + ".gone"}}), nil, func(Progress) {}); r.Err != nil {
+		if r := Run(context.Background(), planOf(moveAside{[]string{log, log + ".gone"}}), Env{}, func(Progress) {}); r.Err != nil {
 			t.Fatal(r.Err)
 		}
 		if b, err := os.ReadFile(want); err != nil || string(b) != want {
@@ -173,17 +173,17 @@ func TestStopOwnWaitsForPrograms(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Somebody else has its number by now: no signal.
-	if r := Run(context.Background(), planOf(stopOwn{alive[0].PID, "another time"}), nil, func(Progress) {}); r.Err != nil {
+	if r := Run(context.Background(), planOf(stopOwn{alive[0].PID, "another time"}), Env{}, func(Progress) {}); r.Err != nil {
 		t.Fatal(r.Err)
 	}
 	if _, err := procs.StartTime(context.Background(), alive[0].PID); err != nil {
 		t.Fatal("it was stopped although it isn't the process that was shown")
 	}
 	// A start beside it is refused.
-	if r := Run(context.Background(), planOf(startOnce{Conf: i.ConfigPath(), Cmd: Cmd{Path: "/usr/bin/touch", Args: []string{dir + "/started"}}}), nil, func(Progress) {}); !errors.Is(r.Err, ErrAlive) {
+	if r := Run(context.Background(), planOf(startOnce{Conf: i.ConfigPath(), Cmd: Cmd{Path: "/usr/bin/touch", Args: []string{dir + "/started"}}}), Env{}, func(Progress) {}); !errors.Is(r.Err, ErrAlive) {
 		t.Fatalf("%+v", r)
 	}
-	if r := Run(context.Background(), planOf(stopOwn{alive[0].PID, started}), nil, func(Progress) {}); r.Err != nil {
+	if r := Run(context.Background(), planOf(stopOwn{alive[0].PID, started}), Env{}, func(Progress) {}); r.Err != nil {
 		t.Fatal(r.Err)
 	}
 	ps, _ = procs.List(context.Background())
