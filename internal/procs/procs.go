@@ -62,7 +62,7 @@ func StartTime(ctx context.Context, pid int) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, psTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/bin/ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	cmd.Env = []string{"LC_ALL=C"} // as the administrator's script sees it, whatever TZ is set here
 	out, err := cmd.Output()
 	if err != nil {
 		return "", err

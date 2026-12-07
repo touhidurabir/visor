@@ -481,8 +481,10 @@ func TestQuitGuardAsksWhileAFixRuns(t *testing.T) {
 		t.Fatal("nothing runs: quit")
 	}
 	busy = true
-	if g() || g() {
-		t.Fatal("quit while a fix runs")
+	for range 2 {
+		if g() {
+			t.Fatal("quit while a fix runs")
+		}
 	}
 	(<-answers)(false)
 	if len(answers) != 0 {
