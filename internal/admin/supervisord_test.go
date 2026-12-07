@@ -237,6 +237,13 @@ func TestTargetsAreChecked(t *testing.T) {
 	}
 }
 
+func TestShownCommandsAreQuoted(t *testing.T) {
+	o, err := Restart(Target{PID: 77, Started: "Mon Dec 7 18:20:01 2026", Socket: "/x/it's; touch y"})
+	if want := `sudo supervisorctl -s 'unix:///x/it'\''s; touch y' reload`; err != nil || o.Shown() != want {
+		t.Errorf("%v %s", err, o.Shown())
+	}
+}
+
 func TestRestartScript(t *testing.T) {
 	onMac(t)
 	i, dir := slow(t, "3")

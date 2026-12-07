@@ -48,6 +48,8 @@ type DoctorView struct {
 	// Guide is what stands in the way when it can't.
 	Fixes []fix.Plan
 	Guide *GuideView
+	// Note is what a fix that worked left to know.
+	Note string
 	// Failure says why the last fix didn't work, or which config mistake
 	// stops supervisord from starting.
 	Failure *fix.Explanation
@@ -81,7 +83,8 @@ type DoctorService struct {
 	openURL   func(string) error
 
 	mu      sync.Mutex
-	running *fixRun // the fix that runs now, nil when none does
+	running *fixRun     // the fix that runs now, nil when none does
+	opened  *openedConf // the change Put it back would undo
 }
 
 // NewDoctorService returns a DoctorService. login may be nil.

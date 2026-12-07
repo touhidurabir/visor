@@ -6,7 +6,9 @@ import type { Explanation } from '../../bindings/github.com/touhidurabir/visor/i
 import { copyText } from '../lib/clipboard'
 import { describeError } from '../lib/faults'
 import { failureRows } from '../lib/fix'
+import { isMac } from '../lib/platform'
 import { showToast } from '../lib/toast'
+import CommandBlock from './CommandBlock.vue'
 
 const props = defineProps<{ failure: Explanation; busy?: boolean; retry?: string }>()
 const emit = defineEmits<{ retry: []; open: [path: string] }>()
@@ -38,6 +40,10 @@ async function copy() {
       <button type="button" :class="['btn', { 'primary lg': !file }]" :disabled="busy" @click="emit('retry')">{{ busy ? 'Checking…' : (retry ?? 'Try again') }}</button>
       <button type="button" class="btn" @click="copy">{{ copied ? 'Copied' : 'Copy details' }}</button>
     </div>
+    <details v-if="failure.Commands" class="more">
+      <summary>Do it yourself in {{ isMac() ? 'Terminal' : 'a terminal' }}</summary>
+      <CommandBlock :text="failure.Commands" />
+    </details>
     <details class="more">
       <summary>Show details</summary>
       <pre class="out">{{ failure.Details }}</pre>

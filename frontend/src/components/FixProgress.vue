@@ -2,7 +2,8 @@
 // A fix at work: each step's state, the output as it comes, and Cancel
 // (not while something runs as the administrator).
 import { computed, nextTick, ref, watch } from 'vue'
-import type { RunningFix } from '../lib/fix'
+import { askingNote, type RunningFix } from '../lib/fix'
+import { isMac } from '../lib/platform'
 
 const props = defineProps<{ fix: RunningFix }>()
 const emit = defineEmits<{ cancel: [] }>()
@@ -42,7 +43,8 @@ function cancel() {
     </ol>
     <span class="sr-only" role="status" aria-live="polite">{{ said }}</span>
     <pre v-if="fix.lines.length" ref="out" class="out" tabindex="0" aria-label="Output">{{ fix.lines.join('\n') }}</pre>
-    <div v-if="!asAdmin" class="actions">
+    <p v-if="asAdmin" class="text-p">{{ askingNote(isMac()) }}</p>
+    <div v-else class="actions">
       <button type="button" class="btn" :disabled="cancelling" @click="cancel">{{ cancelling ? 'Stopping…' : 'Cancel' }}</button>
     </div>
   </section>

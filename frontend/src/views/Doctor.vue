@@ -11,6 +11,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { DoctorService, SettingsService, type DoctorView } from '../../bindings/github.com/touhidurabir/visor/internal/app'
 import CommandBlock from '../components/CommandBlock.vue'
+import DiffView from '../components/DiffView.vue'
 import DoctorServers from '../components/DoctorServers.vue'
 import FixFailure from '../components/FixFailure.vue'
 import FixOffer from '../components/FixOffer.vue'
@@ -58,10 +59,16 @@ const copied = ref('')
 // What Visor can do itself, and how it goes.
 const fixer = useFix((v) => adopt(v))
 const { running, notice } = fixer
-const offer = computed(() => view.value?.Fixes?.[0] ?? null)
+// The second way, when there is one: "Keep it as the administrator…".
+const other = ref(false)
+const ways = computed(() => (view.value?.Fixes ?? []).filter((p) => p.ID !== 'undo-conf'))
+const offer = computed(() => (other.value && ways.value[1]) || ways.value[0] || null)
+const putBack = computed(() => (view.value?.Fixes ?? []).find((p) => p.ID === 'undo-conf') ?? null)
 const guide = computed(() => view.value?.Guide ?? null)
 const failure = computed(() => view.value?.Failure ?? null)
 const stopping = ref(false)
+// A start would run what is left running twice; the other fixes don't.
+const startsIt = (id: string) => id === 'setup' || id === 'start'
 // A card above the checks says what to do, so the one below them doesn't.
 const answered = computed(() => !!(offer.value || guide.value || failure.value))
 
@@ -73,6 +80,8 @@ const words = computed(() => {
   if (view.value?.Guide?.ID === 'homebrew' || view.value?.Guide?.ID === 'homebrew-intel')
     return { headline: 'First, Homebrew', lede: 'Visor installs supervisord with Homebrew, a free tool that installs software on a Mac. It isn’t on this Mac yet.' }
   const w = situationCopy(situation.value, isMac())
+  if (view.value?.Note) return { ...w, lede: view.value.Note }
+  if (offer.value?.ID === 'open-socket') return { headline: 'Let Visor in', lede: 'supervisord keeps running as the administrator, and only you get access to it.' }
   if (situation.value === 'ready' && view.value?.Configs === 0) return { ...w, lede: 'supervisord is installed and running. It has no programs yet, so add your first one.' }
   if (offer.value?.Badge === 'Intel Mac') return { ...w, lede: 'Visor can set it up, but on this Mac it takes much longer.' }
   return w
@@ -103,6 +112,7 @@ const showChooser = computed(() => situation.value === 'noconf' || (situation.va
 
 function adopt(v: DoctorView) {
   view.value = v
+  other.value = false
   runs.value++
   if (!pathDraft.value || v.Overridden) pathDraft.value = v.Overridden ? v.ConfigPath : (v.Looked?.length === 1 ? v.Looked[0] : '')
 }
@@ -144,8 +154,8 @@ watch(
   },
 )
 
-async function runFix() {
-  if (offer.value) await fixer.run(offer.value).catch((e) => showToast(describeError(e), 'error'))
+async function runFix(plan = offer.value) {
+  if (plan) await fixer.run(plan).catch((e) => showToast(describeError(e), 'error'))
 }
 async function retry() {
   checking.value = true
@@ -321,19 +331,23 @@ function openSettings() {
             <h2 id="guide-title" class="sec">{{ guide.Title }}</h2>
             <p class="note">{{ guide.Text }}</p>
             <CommandBlock v-if="guide.Commands && guide.ID !== 'devtools'" :text="guide.Commands" />
-            <div class="actions">
+            <div v-if="guide.ID !== 'root'" class="actions">
               <button v-if="guide.ID === 'devtools'" type="button" class="btn primary lg" @click="openGuide('devtools')">Get Apple’s tools</button>
               <button type="button" :class="['btn', { 'primary lg': guide.ID !== 'devtools' }]" :disabled="checking" @click="run">{{ checking ? 'Checking…' : 'Check again' }}</button>
             </div>
           </section>
-          <FixOffer v-else-if="offer" :plan="offer" :left="offer.ID === 'folder' ? [] : view.Left" :busy="checking" :stopping="stopping" @run="runFix" @stop="stopLeft">
+          <FixOffer v-else-if="offer" :plan="offer" :left="startsIt(offer.ID) ? view.Left : []" :busy="checking" :stopping="stopping" @run="runFix()" @stop="stopLeft">
+            <template v-if="ways.length > 1">
+              <button v-if="!other" type="button" class="btn" @click="other = true">Keep it as the administrator…</button>
+              <button v-else type="button" class="btn" @click="other = false">Back</button>
+            </template>
             <button v-if="situation === 'nosup' && !chooserOpen" type="button" class="btn" @click="chooserOpen = true">It’s installed somewhere else…</button>
             <button v-else-if="situation === 'down'" type="button" class="btn" :disabled="checking" @click="run">{{ checking ? 'Checking…' : 'Check again' }}</button>
           </FixOffer>
 
           <LeftCard
-            v-if="!running && ((view.Left?.length && (!offer || offer.ID === 'folder') && !guide) || view.Doubled?.length)"
-            :left="offer && offer.ID !== 'folder' ? [] : (view.Left ?? [])"
+            v-if="!running && ((view.Left?.length && !(offer && startsIt(offer.ID)) && !guide) || view.Doubled?.length)"
+            :left="offer && startsIt(offer.ID) ? [] : (view.Left ?? [])"
             :doubled="view.Doubled ?? []"
             :command="view.LeftCommand"
             :stopping="stopping"
@@ -355,7 +369,7 @@ function openSettings() {
           </ol>
 
           <!-- What to do: one card under the checks, for every situation. -->
-          <section v-if="!running && (!answered || showChooser || situation === 'notwritable')" class="card fix" aria-label="What to do">
+          <section v-if="!running && (!answered || showChooser || situation === 'notwritable' || guide?.ID === 'root')" class="card fix" aria-label="What to do">
             <!-- All found -->
             <template v-if="situation === 'ready'">
               <div v-if="firstRun" class="toggles">
@@ -375,6 +389,14 @@ function openSettings() {
                 <span class="meta">Visor also lives in your {{ trayName() }}.</span>
               </div>
             </template>
+            <details v-if="putBack" class="option">
+              <summary>See what changed in supervisord.conf</summary>
+              <p>Visor added this so it can reach supervisord. Put it back, and supervisord is the administrator’s alone again: your programs restart and Visor can’t reach them.</p>
+              <DiffView :from="putBack.After" :to="putBack.Before" :context="1" label="What Visor changed" />
+              <div class="actions">
+                <button type="button" class="btn" :disabled="checking" @click="runFix(putBack)">Put it back</button>
+              </div>
+            </details>
 
             <!-- Not installed -->
             <template v-if="situation === 'nosup' && !answered">
@@ -443,7 +465,7 @@ function openSettings() {
             </template>
 
             <!-- Linux: a root socket opens to a group, step by step. -->
-            <div v-if="situation === 'denied' && linux?.RootFix" class="part" data-testid="group-fix">
+            <div v-if="situation === 'denied' && linux?.RootFix && !answered" class="part" data-testid="group-fix">
               <h2 class="sec">{{ linux.RootFix.Variant === 'relogin' ? 'Log in again' : `Let the ${linux.RootFix.Group} group in` }}</h2>
               <ol class="fix-steps">
                 <li v-for="(st, i) in linux.RootFix.Steps" :key="i">
@@ -454,14 +476,13 @@ function openSettings() {
                   </div>
                 </li>
               </ol>
-              <span class="meta">Visor never runs sudo or changes these files for you.</span>
               <div class="actions">
                 <button type="button" class="btn primary lg" :disabled="checking" @click="run">{{ checking ? 'Checking…' : 'Check again' }}</button>
               </div>
             </div>
 
             <!-- Root-only socket (and "supervisord runs as root?") -->
-            <div v-else-if="situation === 'denied' || (situation === 'down' && rootHelpOpen && !answered)" :class="['part', { split: situation === 'down' }]">
+            <div v-else-if="(situation === 'denied' && (!answered || guide?.ID === 'root')) || (situation === 'down' && rootHelpOpen && !answered)" :class="['part', { split: situation === 'down' }]">
               <component :is="situation === 'denied' ? 'h2' : 'h3'" class="sec">Pick one, then check again</component>
               <details v-for="(f, i) in fixes" :key="f.title" class="option" :open="i === 0">
                 <summary>{{ f.title }}</summary>
@@ -471,7 +492,6 @@ function openSettings() {
                   <button type="button" class="btn copy" @click="copy(c)">{{ copied === c ? 'Copied' : 'Copy' }}</button>
                 </div>
               </details>
-              <span class="meta">Visor never runs sudo or changes these files for you.</span>
               <div v-if="situation === 'denied'" class="actions">
                 <button type="button" class="btn primary lg" :disabled="checking" @click="run">{{ checking ? 'Checking…' : 'Check again' }}</button>
               </div>

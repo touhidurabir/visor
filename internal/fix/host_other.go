@@ -16,3 +16,6 @@ func Loaded(context.Context) bool { return false }
 
 // BrewLabels are the names Homebrew gives supervisord's launchd job.
 var BrewLabels = []string{"homebrew.mxcl.supervisor", "sh.brew.supervisor"}
+
+// SystemJob is empty: there is no launchd here.
+func SystemJob(context.Context, int) string { return "" }

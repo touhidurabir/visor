@@ -37,7 +37,8 @@ type RootFacts struct {
 	Label   string // the launchd job that runs it, "" when none does
 	Check   string // what supervisord's parser says is wrong
 
-	root int // whose supervisord it is: 0, or the tester's in tests
+	// Root is whose supervisord it is: 0, or the tester's in tests.
+	Root int
 }
 
 // Refusal says why a fix isn't offered, in a sentence for the person.
@@ -75,7 +76,7 @@ func (f RootFacts) target() (admin.Target, Refusal) {
 		return admin.Target{}, "Visor can’t find the process of the supervisord that has this socket."
 	case len(f.Alive) > 1:
 		return admin.Target{}, "More than one supervisord runs with this config. Stop the one you don’t need first."
-	case f.Alive[0].UID != f.root:
+	case f.Alive[0].UID != f.Root:
 		return admin.Target{}, Refusal("This supervisord belongs to " + UserName(f.Alive[0].UID) + ", not to the administrator.")
 	case !ok || f.Started == "":
 		return admin.Target{}, "Visor can’t reach this supervisord’s socket."
@@ -120,6 +121,20 @@ func yourPrograms(n int) string {
 
 var lowPort = regexp.MustCompile(`(?:--?port[= ]|-p[= ]?|:)(\d{1,5})(?:\D|$)`)
 
+// LostPrograms are the programs only the administrator's supervisord can
+// run, because they run as somebody else.
+func LostPrograms(inv config.Inventory, user string, uid int) []string {
+	var out []string
+	for _, f := range inv.Files {
+		for _, p := range f.Programs {
+			if u, _ := p.Section.Get("user"); strings.TrimSpace(u) != "" && strings.TrimSpace(u) != user && strings.TrimSpace(u) != itoa(uid) {
+				out = append(out, p.Name)
+			}
+		}
+	}
+	return out
+}
+
 // cost is what stops working once this user runs the programs.
 func (f RootFacts) cost() []string {
 	var out []string
@@ -130,15 +145,14 @@ func (f RootFacts) cost() []string {
 		}
 		out = append(out, w)
 	}
+	lost := LostPrograms(f.Inv, f.User, f.UID)
+	for _, name := range lost {
+		out = append(out, "“"+name+"” runs as another user, so it won’t start afterwards.")
+	}
 	for _, file := range f.Inv.Files {
 		for _, p := range file.Programs {
-			u, _ := p.Section.Get("user")
-			u = strings.TrimSpace(u)
 			cmd, _ := p.Section.Get("command")
-			switch m := lowPort.FindStringSubmatch(cmd); {
-			case u != "" && u != f.User && u != itoa(f.UID):
-				out = append(out, "“"+p.Name+"” runs as another user, so it won’t start afterwards.")
-			case m != nil:
+			if m := lowPort.FindStringSubmatch(cmd); m != nil && !slices.Contains(lost, p.Name) {
 				if n, _ := strconv.Atoi(m[1]); n > 0 && n < 1024 {
 					out = append(out, "“"+p.Name+"” uses port "+m[1]+", which may need the administrator.")
 				}

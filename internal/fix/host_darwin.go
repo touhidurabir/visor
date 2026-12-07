@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -41,4 +42,26 @@ func Loaded(ctx context.Context) bool {
 		}
 	}
 	return false
+}
+
+// SystemJob is the launchd job of the whole Mac that runs pid, "" when none
+// does: it was started by hand.
+func SystemJob(ctx context.Context, pid int) string {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "/bin/launchctl", "print", "system").Output()
+	if err != nil {
+		return ""
+	}
+	return jobIn(string(out), pid)
+}
+
+// jobIn finds pid in launchctl's list: "  208   -   com.apple.x".
+func jobIn(out string, pid int) string {
+	for _, l := range strings.Split(out, "\n") {
+		if w := strings.Fields(l); len(w) == 3 && w[0] == itoa(pid) {
+			return w[2]
+		}
+	}
+	return ""
 }

@@ -132,7 +132,7 @@ func running(t *testing.T, progs ...supervisortest.Program) (*supervisortest.Ins
 	content, _ := os.ReadFile(i.ConfigPath())
 	ps, _ := procs.List(context.Background())
 	f := RootFacts{D: d, Inv: inv, Content: content, Supervisord: realSupervisord(t), User: "nobody-here", UID: os.Getuid(),
-		Alive: procs.Using(ps, i.ConfigPath(), procs.Cwd), Label: job, root: os.Getuid()}
+		Alive: procs.Using(ps, i.ConfigPath(), procs.Cwd), Label: job, Root: os.Getuid()}
 	if len(f.Alive) != 1 {
 		t.Fatalf("%+v", f.Alive)
 	}

@@ -40,6 +40,14 @@ export function runningCopy(id: string, mac: boolean): { headline: string; lede:
       return { headline: 'Setting up supervisord', lede: `You can keep using ${here(mac)}. This finishes even if you close the window.` }
     case 'folder':
       return { headline: 'Creating the folder', lede: 'This takes a moment.' }
+    case 'own-folder':
+      return { headline: 'Making the folder yours', lede: 'This takes a moment.' }
+    case 'takeover':
+      return { headline: 'Running supervisord as you', lede: 'This takes a few seconds, or longer when programs need time to stop.' }
+    case 'open-socket':
+      return { headline: 'Letting Visor in', lede: 'This takes a few seconds, or longer when programs need time to stop.' }
+    case 'undo-conf':
+      return { headline: 'Putting it back', lede: 'This takes a few seconds, or longer when programs need time to stop.' }
   }
   return { headline: 'Starting supervisord', lede: 'This takes a few seconds, or longer when programs have to stop first.' }
 }
@@ -49,8 +57,14 @@ export function failureIntro(v: DoctorView | null): { headline: string; lede: st
   if (!v?.Failure) return null
   if (v.Situation === 'nosup') return { headline: 'supervisord isn’t installed yet', lede: 'The install stopped before it finished. Nothing else was changed.' }
   if (v.Failure.Action === 'open-config') return { headline: 'supervisord didn’t start', lede: 'One of your programs has a mistake in its config.' }
+  if (v.Situation === 'denied') return { headline: 'supervisord won’t let Visor in', lede: 'It belongs to the administrator and not to you.' }
   if (v.Situation === 'down') return { headline: 'supervisord didn’t start', lede: 'Visor tried, and it isn’t running yet.' }
   return { headline: 'That didn’t work', lede: 'Visor stopped, and nothing more was changed.' }
+}
+
+/** What a step that runs as the administrator is waiting for. */
+export function askingNote(mac: boolean): string {
+  return `${mac ? 'macOS' : 'Your system'} asks for an administrator’s password. After that Visor can’t stop this step, and it may take a while: your programs get time to stop.`
 }
 
 /** What happened, why, and what to do. */

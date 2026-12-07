@@ -235,6 +235,11 @@ export interface DoctorView {
     "Guide": GuideView | null;
 
     /**
+     * Note is what a fix that worked left to know.
+     */
+    "Note": string;
+
+    /**
      * Failure says why the last fix didn't work, or which config mistake
      * stops supervisord from starting.
      */

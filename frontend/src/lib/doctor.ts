@@ -10,7 +10,7 @@ const copy: Record<Situation, [headline: string, lede: string]> = {
   noconf: ['Where is your config?', 'supervisord is installed, but its config file is not in any of the usual places. Point Visor to it once and it will remember.'],
   nosup: ['supervisord isn’t installed yet', 'To manage this Mac, Visor needs supervisord on it. Visor can set it up for you.'],
   down: ['supervisord isn’t running', 'Everything is in place, but supervisord itself is stopped, so there is nothing to connect to yet.'],
-  denied: ['supervisord won’t let Visor in', 'supervisord is running, but its socket belongs to root, so your user can’t connect to it. This usually means it was started with sudo.'],
+  denied: ['supervisord won’t let Visor in', 'It was started with sudo, so it belongs to the administrator and not to you.'],
   auth: ['supervisord wants a password', 'supervisord is running, but it turned down the username and password Visor used. Enter the ones from your supervisord.conf in Settings, then check again.'],
   notwritable: ['Visor can watch, but not edit', 'supervisord is running and Visor can control it. The folder your programs live in isn’t writable for you, so adding and editing configs is off.'],
 }

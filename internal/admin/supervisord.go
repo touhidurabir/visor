@@ -109,7 +109,18 @@ func takeOverIn(t Target, owner int, jobs string) (Op, error) {
 // rpc is a call to root's socket as a person would type it.
 func rpc(socket, method string) string {
 	verb := map[string]string{"supervisor.stopAllProcesses": "stop all", "supervisor.restart": "reload"}[method]
-	return "sudo supervisorctl -s unix://" + socket + " " + verb
+	return "sudo supervisorctl -s " + quote("unix://"+socket) + " " + verb
+}
+
+var unquoted = regexp.MustCompile(`^[A-Za-z0-9_./:@%+,=-]+$`)
+
+// quote makes s one word of a shell command: paths come from config files,
+// and people paste what they are shown.
+func quote(s string) string {
+	if unquoted.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // restart: pid, started, socket, owner, seconds.

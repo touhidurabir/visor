@@ -45,6 +45,7 @@ const (
 	GuideDevTools      Guide = "devtools"       // an Intel Mac without Apple's developer tools
 	GuideAliveOther    Guide = "alive-other"    // another user's supervisord runs this config
 	GuideLeftOther     Guide = "left-other"     // another user's programs are left running
+	GuideRoot          Guide = "root"           // root's supervisord, where no fix is safe
 	GuideConfig        Guide = "config"         // supervisord's parser refuses the config
 )
 

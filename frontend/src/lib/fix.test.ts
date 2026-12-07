@@ -8,7 +8,7 @@ vi.mock('../../bindings/github.com/touhidurabir/visor/internal/app', () => ({ Do
 vi.mock('../../bindings/events', () => ({ VisorFix: 'visor:fix' }))
 vi.mock('@wailsio/runtime', () => ({ Events: { On: (_: string, f: (ev: { data: unknown }) => void) => ((events.on = f), () => {}) } }))
 
-import { advance, failureIntro, failureRows, runningCopy, useFix } from './fix'
+import { advance, askingNote, failureIntro, failureRows, runningCopy, useFix } from './fix'
 
 const plan = (id: string, key = 'k', steps = 2) => ({ ID: id, Key: key, Title: 'T', Steps: Array.from({ length: steps }, (_, i) => ({ Title: `s${i}`, Detail: '', Admin: false })) }) as unknown as Plan
 const view = (v: Partial<DoctorView> = {}) => ({ Situation: 'down', Fixes: [], ...v }) as DoctorView
@@ -40,6 +40,10 @@ describe('words', () => {
     expect(runningCopy('setup', true)).toEqual({ headline: 'Setting up supervisord', lede: 'You can keep using your Mac. This finishes even if you close the window.' })
     expect(runningCopy('setup', false).lede).toMatch(/your computer/)
     expect(runningCopy('start', true).headline).toBe('Starting supervisord')
+    expect(runningCopy('takeover', true).headline).toBe('Running supervisord as you')
+    expect(askingNote(true)).toMatch(/^macOS asks for an administrator’s password/)
+    expect(askingNote(false)).toMatch(/^Your system asks/)
+    expect(failureIntro(view({ Situation: 'denied', Failure: { ...e, Action: 'retry' } as Explanation }))?.headline).toBe('supervisord won’t let Visor in')
   })
 })
 

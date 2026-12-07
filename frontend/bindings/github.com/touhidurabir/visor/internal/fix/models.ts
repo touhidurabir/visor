@@ -29,6 +29,12 @@ export interface Explanation {
     "Action": Action;
     "Arg": string;
     "Details": string;
+
+    /**
+     * Commands do the same by hand, where Visor couldn't ask for the
+     * administrator.
+     */
+    "Commands": string;
 }
 
 /**
@@ -72,6 +78,11 @@ export enum Guide {
     GuideLeftOther = "left-other",
 
     /**
+     * root's supervisord, where no fix is safe
+     */
+    GuideRoot = "root",
+
+    /**
      * supervisord's parser refuses the config
      */
     GuideConfig = "config",
@@ -102,6 +113,29 @@ export enum ID {
      * create the folder programs go in
      */
     Folder = "folder",
+
+    /**
+     * OwnFolder makes a config folder that isn't this user's theirs, inside
+     * a folder that is.
+     */
+    OwnFolder = "own-folder",
+
+    /**
+     * put supervisord.conf back as it was
+     */
+    UndoConf = "undo-conf",
+
+    /**
+     * The fixes that ask for the administrator.
+     *
+     * run root's supervisord as this user
+     */
+    Takeover = "takeover",
+
+    /**
+     * let this user in, keep it as root's
+     */
+    OpenSocket = "open-socket",
 };
 
 /**
@@ -118,6 +152,14 @@ export interface Plan {
     "Steps": Step[] | null;
     "Warnings": string[] | null;
     "Commands": string;
+
+    /**
+     * File, Before and After are the config a plan changes, for the page's
+     * diff ("" when it changes none).
+     */
+    "File": string;
+    "Before": string;
+    "After": string;
 
     /**
      * a hash of everything the plan does

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/touhidurabir/visor/internal/admin"
 	"github.com/touhidurabir/visor/internal/doctor"
 )
 
@@ -23,6 +24,11 @@ func testFixHost(h fixHost) fixHost {
 	h.devTools = func() bool { return os.Getenv("VISOR_TEST_DEVTOOLS") != "no" }
 	h.installDevTools = func() error { return errors.New("not in this build") }
 	h.loaded = func(context.Context) bool { return false }
+	// VISOR_TEST_ADMIN (allow, dismiss, deny) plays the administrator, whose
+	// supervisord is the tester's; VISOR_TEST_JOB is its launchd job.
+	h.admin = admin.StandIn(os.Getenv("VISOR_TEST_ADMIN"))
+	h.root = os.Getuid()
+	h.systemJob = func(context.Context, int) string { return os.Getenv("VISOR_TEST_JOB") }
 	return h
 }
 
