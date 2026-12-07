@@ -7,7 +7,7 @@
 
 A free, open-source menu-bar and tray app for [supervisord](http://supervisord.org/), on macOS and Linux.
 
-See every process at a glance, start, stop and restart them, follow their logs, and edit program configs safely. Do it on your own computer and on your Linux servers over SSH, and let your AI coding tools help through MCP. It's the everyday `supervisorctl` work, in a window, with nothing to install next to supervisord.
+See every process at a glance, start, stop and restart them, follow their logs, and edit program configs safely. Do it on your own computer, on your Linux servers over SSH, or both, and let your AI coding tools help through MCP. It's the everyday `supervisorctl` work, in a window, with nothing to install next to supervisord.
 
 **Website:** [getvisor.dev](https://getvisor.dev/), with the downloads and the user guide.
 
@@ -45,7 +45,8 @@ See every process at a glance, start, stop and restart them, follow their logs, 
 - **Activity** records what changed and who changed it: Visor, someone outside Visor (`supervisorctl`, a deploy script), or an AI tool.
 - **Doctor** checks your setup when something's wrong (the install, the config, the socket and its permissions) and shows the fix. It never runs `sudo` for you.
 
-**Remote servers**
+**Remote servers, with or without a local supervisord**
+- Only have servers? You don't need supervisord on your own computer. Choose **Connect to a server…** on first launch, and Visor opens on your servers from then on.
 - Manage supervisord on Linux servers over SSH, each in its own tab, with your own keys, agent and `~/.ssh/config`.
 - Everything on the dashboard works there too, including config editing. Backups stay on your computer.
 - Nothing is installed on the server. Visor runs a small Python helper for the length of the connection.
@@ -68,7 +69,7 @@ See every process at a glance, start, stop and restart them, follow their logs, 
 
 ## Install
 
-Visor manages supervisord 4.x, on this computer, on Linux servers over SSH, or both. On first launch it checks this computer and says how to fix anything missing. If you only use remote servers, choose **Connect to a server…** there: supervisord isn’t needed on this computer. Visor never runs `sudo` or installs anything itself.
+Visor manages supervisord 4.x on this computer, on Linux servers over SSH, or both. You only need supervisord on the machines you want to manage, so for remote servers alone there's nothing else to install here. Visor never runs `sudo` on your computer or installs anything itself.
 
 Downloads are on the [Releases](https://github.com/touhidurabir/visor/releases) page. Each file has a `.sha256` beside it.
 
@@ -81,17 +82,19 @@ Downloads are on the [Releases](https://github.com/touhidurabir/visor/releases) 
    - Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Visor.app`
 3. Optional: check the download with `shasum -a 256 -c Visor-<version>-universal.dmg.sha256`.
 
-Visor needs macOS 13 or later and supervisord (`brew install supervisor`).
+Visor needs macOS 13 or later. To manage this Mac too, install supervisord: `brew install supervisor`.
 
 ### Linux
 
-Visor is tested on Ubuntu 24.04+ and Fedora 40+, with GNOME and KDE Plasma, on x86_64. Other distros may work. Install supervisord from your distro (`sudo apt install supervisor` or `sudo dnf install supervisor`), then pick one:
+Visor is tested on Ubuntu 24.04+ and Fedora 40+, with GNOME and KDE Plasma, on x86_64. Other distros may work. Pick one:
 
 - **Ubuntu, Debian:** `sudo apt install ./visor_<version>_amd64.deb`
 - **Fedora:** `sudo dnf install ./visor-<version>-1.x86_64.rpm`
 - **AppImage (any distro):** `chmod +x Visor-<version>-x86_64.AppImage`, then run it. Keep it somewhere it can stay, such as `~/Applications`. If it runs from `/tmp`, Launch at login stays off.
 
 Check a download with `sha256sum -c <file>.sha256`.
+
+To manage this computer too, install supervisord from your distro: `sudo apt install supervisor` or `sudo dnf install supervisor`.
 
 Things to know:
 
@@ -108,9 +111,9 @@ A few things don't work everywhere yet: notifications macOS turned off, the popo
 
 ## Getting started
 
-1. **Open Visor.** It finds your `supervisord.conf` in the usual places: `/opt/homebrew/etc`, `/usr/local/etc`, `/etc` and `/etc/supervisor`. If something's missing, Doctor says what and how to fix it. You can also choose the config in Settings.
+1. **Open Visor.** It finds your `supervisord.conf` in the usual places: `/opt/homebrew/etc`, `/usr/local/etc`, `/etc` and `/etc/supervisor`. If something's missing, Doctor says what and how to fix it. You can also choose the config in Settings. **Only using remote servers?** Choose **Connect to a server…** instead, and go to step 3.
 2. **Use the dashboard.** Click a config to see its processes, logs, explanation and editor. **Add new** (⌘N, or Ctrl+N on Linux) creates a program.
-3. **Add a server** (optional). Open **Remote servers** in the sidebar and choose **Add a server**. **Test** shows what that SSH user can do before you connect.
+3. **Add a server** (optional if you use supervisord on this computer). Open **Remote servers** in the sidebar and choose **Add a server**. **Test** shows what that SSH user can do before you connect.
 4. **Connect an AI tool** (optional). Open **MCP server**, turn it on, and click **Add to Claude Code** or copy the command for your tool. See [docs/MCP.md](docs/MCP.md).
 
 ## Documentation

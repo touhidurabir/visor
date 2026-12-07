@@ -1,6 +1,6 @@
 # Known issues
 
-What Visor 1.0 doesn't do yet, or can't do, and what to do about it. Found something that isn't here? [Open an issue](https://github.com/touhidurabir/visor/issues).
+What Visor doesn't do yet, or can't do, and what to do about it. Found something that isn't here? [Open an issue](https://github.com/touhidurabir/visor/issues).
 
 ## Activity and AI tools
 
