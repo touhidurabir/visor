@@ -80,4 +80,27 @@ test.describe('remote servers only', () => {
     await expect(page.locator(`[data-server="${NAME}"]`).getByTestId('server-status')).toHaveText('Not open')
     await expect(form).toHaveCount(0)
   })
+
+  test('Doctor lists the saved servers; Connect goes through Remote servers', async ({ page }) => {
+    await page.goto(visor.url + '/#/servers')
+    await page.getByRole('link', { name: 'Set up this computer' }).click()
+    await expect(page.getByRole('heading', { name: 'Where is your config?' })).toBeVisible({ timeout: 15_000 })
+    const servers = page.getByRole('region', { name: 'Your servers' })
+    await expect(servers).toContainText('e2e@127.0.0.1:8767')
+    await expect(servers.getByRole('link', { name: 'All remote servers' })).toBeVisible()
+    await servers.getByRole('button', { name: `Connect to ${NAME}` }).click()
+    await expect(page).toHaveURL(/#\/servers$/)
+    await expect(page.getByRole('dialog', { name: `Edit ${NAME}` })).toBeVisible({ timeout: 20_000 })
+  })
+
+  test('once supervisord answers here, a relaunch opens on the dashboard', async ({ page }) => {
+    await visor.stop()
+    fs.mkdirSync(`${SANDBOX}/remote-only-conf`, { recursive: true })
+    fs.copyFileSync(`${SANDBOX}/supervisord.conf`, NO_CONFIG)
+    visor = await launch(true)
+    await page.goto(visor.url + '/#/')
+    await expect(page.getByText(/supervisord 4\.\d+/).first()).toBeVisible({ timeout: 15_000 })
+    await expect(page).toHaveURL(/#\/$/)
+    await expect(tabs(page).first()).not.toContainText('Not set up')
+  })
 })

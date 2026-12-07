@@ -30,6 +30,7 @@ test.describe('Doctor', () => {
       // The server build can't open at login: that toggle is off and locked.
       await expect(page.getByRole('checkbox', { name: /Open Visor when I log in/ })).toBeDisabled()
       await expect(page.getByRole('checkbox', { name: 'Notify me when a watched process fails' })).toBeChecked()
+      await expect(page.getByText('Only using remote servers?')).toHaveCount(0)
 
       await page.getByRole('button', { name: 'Open dashboard' }).click()
       await expect(page.getByText(/supervisord 4\.\d+/).first()).toBeVisible()
@@ -67,6 +68,24 @@ test.describe('Doctor', () => {
     } finally {
       await visor.stop()
       await stopSupervisord(conf)
+    }
+  })
+
+  test('first launch without supervisord: Connect to a server… goes on with remote servers only', async ({ page }) => {
+    const visor = await startVisor('no-local', 8785, downConfig('doctor-no-local-conf'))
+    try {
+      const errors = collectErrors(page)
+      await page.goto(visor.url + '/#/')
+      await expect(page.getByRole('heading', { name: 'Only using remote servers?' })).toBeVisible({ timeout: 15_000 })
+      await page.waitForTimeout(8_000) // long enough for the stopped supervisord to have opened an issue
+      await page.getByRole('button', { name: 'Connect to a server…' }).click()
+      await expect(page.getByRole('heading', { level: 1, name: 'Remote servers' })).toBeVisible({ timeout: 15_000 })
+      await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible() // none unread
+      await page.getByRole('link', { name: 'Issues' }).click()
+      await expect(page.getByText('Showing 0 open issues')).toBeVisible()
+      expect(errors).toEqual([])
+    } finally {
+      await visor.stop()
     }
   })
 
@@ -114,6 +133,8 @@ test.describe('Doctor', () => {
       await expect(page).toHaveURL(/#\/doctor$/, { timeout: 15_000 })
       await expect(page.getByRole('heading', { name: 'supervisord isn’t running' })).toBeVisible()
       await expect(page.getByRole('link', { name: 'Issues' }).first()).toBeVisible()
+      await expect(page.getByRole('tab', { name: /This computer/ })).toContainText('Not running')
+      await expect(page.getByRole('region', { name: 'Your servers' }).getByRole('button', { name: 'Connect to a server…' })).toBeVisible()
       // The dashboard is still one click away.
       await page.getByRole('link', { name: 'Dashboard' }).first().click()
       await expect(page).toHaveURL(/#\/$/)

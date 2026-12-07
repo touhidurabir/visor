@@ -9,7 +9,7 @@ import { useRouter } from 'vue-router'
 import { RemoteService, type LimitsView, type SavedServerView } from '../../bindings/github.com/touhidurabir/visor/internal/app'
 import { errorMessage } from '../lib/overview'
 import { isMac, platform } from '../lib/platform'
-import { closeServer, openSaved, opening, switchTab } from '../lib/servers'
+import { closeServer, openSaved, opening, serverAddress, switchTab } from '../lib/servers'
 import { currentTab, LOCAL, serverTabs } from '../lib/tabs'
 import TabItem from './TabItem.vue'
 
@@ -83,8 +83,7 @@ function onTabsKey(e: KeyboardEvent) {
 }
 
 function describe(s: SavedServerView): string {
-  const sv = s.Server
-  return `${sv.user ? sv.user + '@' : ''}${sv.host}${sv.port && sv.port !== 22 ? ':' + sv.port : ''}${sv.useSudo ? ' · Use sudo' : ''}`
+  return serverAddress(s.Server) + (s.Server.useSudo ? ' · Use sudo' : '')
 }
 </script>
 

@@ -10,7 +10,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { RemoteService, type SavedServerView } from '../../bindings/github.com/touhidurabir/visor/internal/app'
 import { errorMessage } from '../lib/overview'
 import { platform, secretStore } from '../lib/platform'
-import { closeServer, openSaved, opening, serverForm, switchTab, tagOf } from '../lib/servers'
+import { closeServer, openSaved, opening, serverAddress, serverForm, switchTab, tagOf } from '../lib/servers'
 import { serverTabs } from '../lib/tabs'
 import { showToast } from '../lib/toast'
 import ConfirmDialog from './ConfirmDialog.vue'
@@ -94,7 +94,6 @@ function setLimit() {
   if (clamped !== props.maxServers) emit('limit', clamped)
 }
 
-const addr = (s: SavedServerView) => `${s.Server.user ? s.Server.user + '@' : ''}${s.Server.host}${s.Server.port !== 22 ? ':' + s.Server.port : ''}`
 const options = (s: SavedServerView) => [s.Server.useSudo ? 'Use sudo' : '', s.Server.readOnly ? 'Read only' : '', s.Server.keyPath ? 'Key' : ''].filter(Boolean)
 const isOpen = (s: SavedServerView) => serverTabs.value.some((t) => t.id === s.Server.id)
 const STATUS: Record<string, [string, string]> = {
@@ -145,7 +144,7 @@ const status = (s: SavedServerView): [string, string] => (isOpen(s) ? (STATUS[co
           <span :class="['chip', tagOf(s.Server.tag).cls]">{{ tagOf(s.Server.tag).chip }}</span>
           <span v-if="s.Unsaved" class="badge b-idle" title="Connected without saving: it is forgotten when its tab closes">Not saved</span>
         </span>
-        <span class="mono addr">{{ addr(s) }}</span>
+        <span class="mono addr">{{ serverAddress(s.Server) }}</span>
         <span class="opts"><span v-for="o in options(s)" :key="o" class="badge b-idle">{{ o }}</span></span>
         <span class="act">
           <span :class="status(s)[1]" data-testid="server-status" :title="reconnecting(s) ? 'The connection dropped. Visor keeps trying to reconnect.' : undefined">{{ status(s)[0] }}</span>

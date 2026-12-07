@@ -31,6 +31,11 @@ export function tagOf(id: string) {
   return TAGS.find((t) => t.id === id) ?? TAGS[1]
 }
 
+/** "deploy@web.example.com:2222": who Visor connects as, and where (port 22 unsaid). */
+export function serverAddress(s: Pick<Server, 'user' | 'host' | 'port'>): string {
+  return `${s.user ? s.user + '@' : ''}${s.host}${s.port && s.port !== 22 ? ':' + s.port : ''}`
+}
+
 export function tabInfo(s: Server): TabInfo {
   return { id: s.id, name: s.name, tag: s.tag, color: s.color || COLORS[0].hex, readOnly: s.readOnly }
 }
