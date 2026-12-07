@@ -324,7 +324,7 @@ func confOf(b []byte) string {
 
 func TestStartUnitNeverASecond(t *testing.T) {
 	conf, bin := service(t, "")
-	o, err := StartUnit("supervisor", conf)
+	o, err := startUnitAs("supervisor", conf, os.Getuid())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,5 +333,45 @@ func TestStartUnitNeverASecond(t *testing.T) {
 	}
 	if r := framed(t, o, bin); r.Code != CodeOther {
 		t.Errorf("started a second one: %+v", r)
+	}
+}
+
+// A supervisorctl that can't reach supervisord: the old file comes back, and
+// the supervisord that runs is left alone.
+func TestChangeConfRefusedReload(t *testing.T) {
+	conf, bin := service(t, "[program:ok]\ncommand=sleep 600\n")
+	b, _ := os.ReadFile(conf)
+	write(t, conf, strings.Replace(string(b), "serverurl=unix://", "serverurl=unix:///nope", 1), 0o644)
+	if out, err := exec.Command("supervisord", "-c", conf).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	time.Sleep(2 * time.Second)
+	old, _ := os.ReadFile(conf)
+	o, err := changeConfAs(conf, append(bytes.Clone(old), '\n'), hash(old), "supervisor", 0, os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := framed(t, o, bin); r.Code != CodeRefused {
+		t.Errorf("%+v", r)
+	}
+	if now, _ := os.ReadFile(conf); !bytes.Equal(now, old) {
+		t.Error("the old config isn't back")
+	}
+	if _, err := os.Stat(bin + "/calls"); err == nil {
+		t.Error("systemctl restarted one that runs")
+	}
+}
+
+func TestStartUnitOnlyWithRootsConfig(t *testing.T) {
+	conf, bin := service(t, "")
+	if err := os.Chmod(conf, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	o, _ := startUnitAs("supervisor", conf, os.Getuid())
+	if r := framed(t, o, bin); r.Code != CodeUnsafe {
+		t.Errorf("%+v", r)
+	}
+	if _, err := os.Stat(bin + "/calls"); err == nil {
+		t.Error("systemctl was called")
 	}
 }

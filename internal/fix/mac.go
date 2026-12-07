@@ -42,6 +42,13 @@ type MacFacts struct {
 	Left    []procs.Left
 	Aside   []string // root's old log and pid files in this user's folders
 	Check   string   // what supervisord's parser says is wrong
+	// Unchecked says why the parser couldn't be asked, "" when it was. What
+	// runs is never stopped then: nobody knows whether it comes back.
+	Unchecked string
+	// Work is the folder supervisord runs in.
+	Work string
+	// Job: launchd runs Alive[0] for this user, and starts it again.
+	Job bool
 }
 
 var brewEnv = []string{"HOMEBREW_NO_AUTO_UPDATE=1", "HOMEBREW_NO_ASK=1", "NONINTERACTIVE=1", "HOMEBREW_NO_ENV_HINTS=1"}
@@ -124,9 +131,16 @@ func planSetup(f MacFacts) (Plan, Guide) {
 		install.Detail = "Builds Python and OpenSSL on this Mac first"
 	}
 	p.add(install, command{Cmd{Path: f.Brew.Bin, Args: []string{"install", "supervisor"}, Env: brewEnv}})
+	p.Commands = "HOMEBREW_NO_AUTO_UPDATE=1 brew install supervisor\n"
+	if own := f.D.ConfigPath; own != "" && own != conf {
+		// The person chose a config of their own: that one is started.
+		p.Commands += "supervisord -c " + shellQuote(own)
+		p.add(Step{Title: "Start it as you", Detail: own}, startOnce{Conf: own, Cmd: Cmd{Path: filepath.Join(f.Brew.Prefix, "bin", "supervisord"), Args: []string{"-c", own}, Timeout: startTimeout, Dir: filepath.Dir(own)}})
+		return p.seal(), ""
+	}
 	p.add(Step{Title: folderStep, Detail: dir}, makeDir{dir})
 	p.add(Step{Title: startStep}, startOnce{Conf: conf, Cmd: brewServices(f.Brew, "start")})
-	p.Commands = "HOMEBREW_NO_AUTO_UPDATE=1 brew install supervisor\nmkdir -p " + shellQuote(dir) + "\nbrew services start supervisor"
+	p.Commands += "mkdir -p " + shellQuote(dir) + "\nbrew services start supervisor"
 	return p.seal(), ""
 }
 
@@ -171,11 +185,14 @@ func planStart(f MacFacts) (Plan, Guide) {
 	if len(f.Alive) > 1 {
 		return Plan{}, GuideAliveOther // which one is right is the person's to say
 	}
+	if len(f.Alive) == 1 && f.Unchecked != "" {
+		return Plan{}, GuideUnchecked
+	}
 	shown, brew := StartCommand(f.D, f.Supervisord, f.Brews)
 	p := Plan{ID: Start, Title: "Start supervisord", Button: "Start supervisord", Left: f.Left, Meta: "No password needed."}
 	var cmds []string
 
-	start := startOnce{Conf: f.D.ConfigPath, Cmd: Cmd{Path: f.Supervisord, Args: []string{"-c", f.D.ConfigPath}, Timeout: startTimeout}}
+	start := startOnce{Conf: f.D.ConfigPath, Cmd: Cmd{Path: f.Supervisord, Args: []string{"-c", f.D.ConfigPath}, Timeout: startTimeout, Dir: f.Work}}
 	last := Step{Title: "Start it as you", Detail: shown}
 	if brew != nil {
 		verb := "start"
@@ -194,6 +211,9 @@ func planStart(f MacFacts) (Plan, Guide) {
 			// launchd starts its job again. Never `brew services restart`: it
 			// gives supervisord five seconds and then leaves its programs alone.
 			start.Wait, start.Cmd, shown = launchdWait, brewServices(*brew, "start"), "brew services start supervisor   # unless it came back by itself"
+		} else if f.Job {
+			start.Wait = launchdWait
+			shown += "   # unless it came back by itself"
 		}
 	}
 	if len(f.Aside) > 0 {

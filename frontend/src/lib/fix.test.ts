@@ -91,6 +91,29 @@ describe('useFix', () => {
     expect(go.Run).toHaveBeenCalled()
   })
 
+  it('says so when another window is busy and has nothing to show yet', async () => {
+    go.Fix.mockRejectedValue(new Error('Visor is already working on this'))
+    const f = useFix(() => {})
+    await f.run(plan('start'))
+    expect(f.notice.value).toMatch(/already working on this/)
+    expect(f.running.value).toBeNull()
+  })
+
+  it('a result nobody saw comes with fresh checks', async () => {
+    let finish!: (v: DoctorView) => void
+    go.Fix.mockReturnValue(new Promise((r) => (finish = r)))
+    const first = useFix(() => {})
+    const done = first.run(plan('start'))
+    first.leave()
+    finish(view({ Situation: 'down', Failure: { Title: 'why' } as Explanation }))
+    await done
+    const seen: DoctorView[] = []
+    const next = useFix((v) => seen.push(v))
+    go.Run.mockResolvedValue(view({ Situation: 'down', Version: 'now' }))
+    await next.resume()
+    expect(seen.at(-1)).toMatchObject({ Version: 'now', Failure: { Title: 'why' } })
+  })
+
   it('runs the same plan again, but never one nobody saw', async () => {
     go.Fix.mockResolvedValue(view({ Failure: { Title: 'x' } as Explanation }))
     const f = useFix(() => {})

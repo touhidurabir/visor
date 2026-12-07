@@ -83,6 +83,7 @@ const (
 	CodeSocket  = 26 // the socket isn't supervisord's
 	CodeGone    = 27 // supervisord didn't end, or didn't come back
 	CodeSlow    = 28 // supervisord is still stopping its programs
+	CodeRefused = 29 // supervisord didn't take the restart and runs on
 )
 
 // exitMark ends a script's output. Without it, the system ended the script

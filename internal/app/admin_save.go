@@ -59,15 +59,16 @@ func realAdminSaver() *adminSaver {
 		if err != nil {
 			return "", false
 		}
-		out, ok, ran := fix.CheckWith(context.Background(), bin, conf, changed)
+		out, ok, ran := fix.CheckWith(context.Background(), bin, conf, "/", changed) // the system's service works in /
 		return out, ran && !ok
 	}}
 }
 
 // may reports whether path can be changed or created as the administrator:
-// it and every folder above it are root's alone, and it is no symlink.
-func (a *adminSaver) may(path string) bool {
-	if a == nil || !a.canAsk() || a.rootOnly(filepath.Dir(path)) != nil {
+// it and every folder above it are root's alone, and it is no symlink. So is
+// supervisord.conf: whoever can change that chooses the folder.
+func (a *adminSaver) may(conf, path string) bool {
+	if a == nil || !a.canAsk() || a.rootOnly(conf) != nil || a.rootOnly(filepath.Dir(path)) != nil {
 		return false
 	}
 	fi, err := os.Lstat(path)
@@ -147,21 +148,22 @@ func (a *adminSaver) change(changes ...admin.Change) error {
 // user can't write.
 type adminDisk struct {
 	apply.Disk
-	a *adminSaver
+	a    *adminSaver
+	conf string // supervisord.conf
 }
 
 // asksFor reports whether changing path needs the administrator, and can
 // have them.
 func (d adminDisk) asksFor(path string) bool {
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
-		return !platform.DirWritable(filepath.Dir(path)) && d.a.may(path)
+		return !platform.DirWritable(filepath.Dir(path)) && d.a.may(d.conf, path)
 	}
-	return (d.Disk.CheckWritable(path) != nil || d.Disk.CheckRemovable(path) != nil) && d.a.may(path)
+	return (d.Disk.CheckWritable(path) != nil || d.Disk.CheckRemovable(path) != nil) && d.a.may(d.conf, path)
 }
 
 func (d adminDisk) CheckWritable(path string) error {
 	err := d.Disk.CheckWritable(path)
-	if err != nil && d.a.may(path) {
+	if err != nil && d.a.may(d.conf, path) {
 		return nil
 	}
 	return err
@@ -169,7 +171,7 @@ func (d adminDisk) CheckWritable(path string) error {
 
 func (d adminDisk) CheckRemovable(path string) error {
 	err := d.Disk.CheckRemovable(path)
-	if err != nil && d.a.may(path) {
+	if err != nil && d.a.may(d.conf, path) {
 		return nil
 	}
 	return err
@@ -209,7 +211,7 @@ func (r *Runtime) uiDisk() apply.Disk {
 	if r.saver == nil {
 		return r.disk()
 	}
-	return adminDisk{apply.Local, r.saver}
+	return adminDisk{apply.Local, r.saver, r.confPath()}
 }
 
 // asksFor reports whether d asks for the administrator to change path.
@@ -287,7 +289,7 @@ func (s *ConfigService) takeBackImport(out []ImportResultView, changes []admin.C
 // protectedHint tells an AI tool why it can't save here: it never raises a
 // password window.
 func (r *Runtime) protectedHint(err error, path string) error {
-	if errors.Is(err, apply.ErrNotWritable) && r.saver.may(path) {
+	if errors.Is(err, apply.ErrNotWritable) && r.saver.may(r.confPath(), path) {
 		return fmt.Errorf("%w: only an administrator can change it. Ask the person to save it in Visor instead, where the system asks for their password", err)
 	}
 	return err

@@ -23,7 +23,7 @@ func TestCheckWith(t *testing.T) {
 		"the bad file goes":    {map[string][]byte{a: nil}, ""},
 		"a folder that's gone": {map[string][]byte{b: []byte("[program:b]\ncommand=x\nstdout_logfile=%(here)s/nope/b.log\n")}, "does not exist"},
 	} {
-		out, ok, ran := CheckWith(context.Background(), bin, conf, c.changed)
+		out, ok, ran := CheckWith(context.Background(), bin, conf, "/", c.changed)
 		if !ran || ok != (c.says == "") || !strings.Contains(out, c.says) {
 			t.Errorf("%s: %q, ok %v, ran %v", name, out, ok, ran)
 		}
@@ -35,7 +35,7 @@ func TestCheckWith(t *testing.T) {
 		if err := os.Chmod(a, 0); err != nil {
 			t.Fatal(err)
 		}
-		if out, _, ran := CheckWith(context.Background(), bin, conf, map[string][]byte{b: []byte("[program:b]\n")}); ran {
+		if out, _, ran := CheckWith(context.Background(), bin, conf, "/", map[string][]byte{b: []byte("[program:b]\n")}); ran {
 			t.Errorf("judged a setup it can't read: %s", out)
 		}
 	}

@@ -47,10 +47,12 @@ type fixHost struct {
 	installDevTools func() error
 	loaded          func(context.Context) bool
 	procs           func(context.Context) ([]procs.Proc, error)
-	check           func(ctx context.Context, supervisord, conf string) (out string, ok, ran bool)
-	systemJob       func(ctx context.Context, pid int) string // the launchd job of the whole Mac that runs pid
-	admin           admin.Runner
-	root            int // root's user number: 0, or the tester's in tests
+	check           func(ctx context.Context, supervisord, conf, work string) (out string, ok, ran bool)
+	// systemJob and userJob are the launchd job that runs pid, for the whole
+	// Mac or for this user. ok is false when launchd couldn't be asked.
+	systemJob, userJob func(ctx context.Context, pid int) (label string, ok bool)
+	admin              admin.Runner
+	root               int // root's user number: 0, or the tester's in tests
 	// Linux: whether systemd has a service, what it said since a fix began, whether a
 	// path is root's alone, and whether there is a pkexec to ask with.
 	unitKnown func(ctx context.Context, unit string) bool
@@ -73,7 +75,7 @@ func realFixHost() fixHost {
 			return p
 		},
 		devTools: fix.DevTools, installDevTools: fix.InstallDevTools, loaded: fix.Loaded,
-		procs: procs.List, check: fix.CheckConfig, systemJob: fix.SystemJob, admin: admin.System(),
+		procs: procs.List, check: fix.CheckConfig, systemJob: fix.SystemJob, userJob: fix.UserJob, admin: admin.System(),
 		unitKnown: fix.UnitKnown, journal: fix.Journal, rootOnly: admin.RootOnly,
 		canAsk: admin.CanAsk,
 	}
@@ -309,22 +311,32 @@ func (s *DoctorService) plans(c checked) ([]fix.Plan, *GuideView, *fix.Explanati
 	if sit == doctor.Down {
 		f.Loaded = s.fixes.mac && s.fixes.loaded(ctx)
 		f.Aside = fix.Aside(c.d, c.inv)
-		f.Check = s.configMistake(ctx, c)
+		f.Check, f.Unchecked = s.verdict(ctx, c)
+		f.Work = s.workDir(c)
 		if len(c.alive) > 0 {
 			f.Started, _ = procs.StartTime(ctx, c.alive[0].PID)
+			label, ok := s.fixes.userJob(ctx, c.alive[0].PID)
+			f.Job = label != "" || !ok // in doubt, launchd gets the time to start it first
 		}
 	}
 	plan, guide := fix.PlanMac(f)
-	return offer(c, plan, guide, f.Check, f.Brew)
+	return offer(c, plan, guide, f.Check, f.Unchecked, f.Brew)
 }
 
 // offer is one plan, or what stands in its way.
-func offer(c checked, plan fix.Plan, guide fix.Guide, mistake string, brew fix.Brew) ([]fix.Plan, *GuideView, *fix.Explanation) {
+func offer(c checked, plan fix.Plan, guide fix.Guide, mistake, unchecked string, brew fix.Brew) ([]fix.Plan, *GuideView, *fix.Explanation) {
 	switch {
 	case guide == fix.GuideConfig:
 		e := fix.Explain(fix.Failure{Fix: fix.Start, ConfigCheck: mistake, Facts: fix.Facts{Config: c.d.ConfigPath}})
 		e.What = "Visor checked your configs, and supervisord can’t start with them."
 		return nil, nil, &e
+	case guide == fix.GuideUnchecked:
+		v := &GuideView{ID: guide, Title: "Visor won’t restart it",
+			Text: "Visor can’t tell whether supervisord would start again, so it doesn’t stop it: " + unchecked + ". Restart it yourself when its programs may stop."}
+		if len(c.alive) > 0 && c.report.Situation == doctor.Down {
+			v.Commands = killCommand(c.alive, func(a procs.Supervisord) (int, bool) { return a.PID, a.UID == os.Getuid() }) + "   # then start it the way you did before"
+		}
+		return nil, v, nil
 	case guide != "":
 		return nil, guideView(guide, c, brew), nil
 	case plan.ID == "":
@@ -345,10 +357,10 @@ func (s *DoctorService) linuxPlans(ctx context.Context, c checked) ([]fix.Plan, 
 		f.Content, _ = os.ReadFile(c.d.ConfigPath)
 		f.UnitKnown = s.fixes.unitKnown(ctx, f.Unit)
 		f.Closed = s.fixes.rootOnly(c.d.ConfigPath) == nil
-		f.Check = s.configMistake(ctx, c)
+		f.Check, f.Unchecked = s.verdict(ctx, c)
 	}
 	plan, guide := fix.PlanLinux(f)
-	return offer(c, plan, guide, f.Check, fix.Brew{})
+	return offer(c, plan, guide, f.Check, f.Unchecked, fix.Brew{})
 }
 
 // rootPlans are the two ways in to root's supervisord on a Mac, the safer
@@ -359,10 +371,12 @@ func (s *DoctorService) rootPlans(ctx context.Context, c checked) ([]fix.Plan, *
 		return nil, nil, nil
 	}
 	f := fix.RootFacts{D: c.d, Inv: c.inv, Content: content, Supervisord: c.bin, Brews: s.fixes.brews(),
-		User: c.view.User, UID: os.Getuid(), Alive: c.alive, Check: s.configMistake(ctx, c), Root: s.fixes.root}
+		User: c.view.User, UID: os.Getuid(), Alive: c.alive, Root: s.fixes.root, Work: s.workDir(c)}
+	f.Check, f.Unchecked = s.verdict(ctx, c)
 	if len(c.alive) > 0 {
 		f.Started, _ = procs.StartTime(ctx, c.alive[0].PID)
-		f.Label = s.fixes.systemJob(ctx, c.alive[0].PID)
+		label, ok := s.fixes.systemJob(ctx, c.alive[0].PID)
+		f.Label, f.LabelUnknown = label, !ok
 	}
 	var plans []fix.Plan
 	take, no := fix.PlanTakeover(f)
@@ -380,7 +394,7 @@ func (s *DoctorService) rootPlans(ctx context.Context, c checked) ([]fix.Plan, *
 }
 
 // undoPlan takes back the change that let Visor in, as long as the file is
-// still what Visor made it.
+// still what Visor made it and supervisord could start again.
 func (s *DoctorService) undoPlan(c checked) (fix.Plan, bool) {
 	s.mu.Lock()
 	o := s.opened
@@ -391,11 +405,14 @@ func (s *DoctorService) undoPlan(c checked) (fix.Plan, bool) {
 	if now, err := os.ReadFile(o.path); err != nil || string(now) != o.after {
 		return fix.Plan{}, false
 	}
+	if mistake, unchecked := s.verdict(context.Background(), c); mistake != "" || unchecked != "" {
+		return fix.Plan{}, false
+	}
 	if !s.fixes.mac {
-		p, err := fix.PlanLinuxUndoConf(o.path, o.before, o.after, c.view.Linux.Service, fix.LongestStop(c.inv))
+		p, err := fix.PlanLinuxUndoConf(o.path, o.before, o.after, c.view.Linux.Service, fix.StopTime(c.inv))
 		return p, err == nil
 	}
-	return fix.PlanUndoConf(o.path, o.before, o.after, c.d.Transport), true
+	return fix.PlanUndoConf(o.path, o.before, o.after, c.d.Transport, c.bin, s.workDir(c)), true
 }
 
 // ownFolderPlan makes a config folder that isn't this user's theirs, when
@@ -410,21 +427,40 @@ func (s *DoctorService) ownFolderPlan(c checked, home string) []fix.Plan {
 	return []fix.Plan{fix.PlanOwnFolder(dir, len(c.inv.Files))}
 }
 
-// configMistake is what supervisord's own parser says is wrong with the
-// config, "" when nothing is or it can't be asked.
-func (s *DoctorService) configMistake(ctx context.Context, c checked) string {
+// verdict is what supervisord's own parser says is wrong with the config,
+// or why it can't be asked. Both are "" when the config is fine.
+func (s *DoctorService) verdict(ctx context.Context, c checked) (mistake, unchecked string) {
 	if c.bin == "" || c.d.ConfigPath == "" {
-		return ""
+		return "", "supervisord isn’t installed for you, so Visor can’t ask it"
 	}
 	for _, f := range c.inv.Files {
 		if errors.Is(f.Err, os.ErrPermission) {
-			return "" // a config only root reads: this user's check would stumble over it
+			return "", "only the administrator can read " + filepath.Base(f.Path)
 		}
 	}
-	if out, ok, ran := s.fixes.check(ctx, c.bin, c.d.ConfigPath); ran && !ok {
-		return out
+	switch out, ok, ran := s.fixes.check(ctx, c.bin, c.d.ConfigPath, s.workDir(c)); {
+	case !ran:
+		return "", fix.WhyUnchecked(out)
+	case !ok:
+		return out, ""
 	}
-	return ""
+	return "", ""
+}
+
+// workDir is the folder supervisord runs in, which relative paths in a
+// config start from: that of the one that runs, / for a service, and else
+// the config's own, where a person starts it.
+func (s *DoctorService) workDir(c checked) string {
+	if len(c.alive) > 0 {
+		if dir := procs.Cwd(c.alive[0].PID); dir != "" {
+			return dir
+		}
+	}
+	_, brew := fix.StartCommand(c.d, c.bin, s.fixes.brews())
+	if brew != nil || c.view.Linux != nil && c.view.Linux.SystemService {
+		return "/"
+	}
+	return filepath.Dir(c.d.ConfigPath)
 }
 
 func guideView(g fix.Guide, c checked, brew fix.Brew) *GuideView {
@@ -601,7 +637,7 @@ func (s *DoctorService) failure(plan fix.Plan, res fix.Result, before, after che
 		mark = 0
 	}
 	f.Log = doctor.LogSince(logFile, mark, 20)
-	f.ConfigCheck = s.configMistake(context.Background(), after)
+	f.ConfigCheck, _ = s.verdict(context.Background(), after)
 	if after.view.Linux != nil && after.view.Linux.SystemService {
 		f.Journal = s.fixes.journal(context.Background(), after.view.Linux.Service, began)
 	}

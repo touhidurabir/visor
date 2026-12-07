@@ -373,14 +373,35 @@ def running_with(conf):
                 args = f.read().decode("utf-8", "replace").split("\0")
         except (IOError, OSError):
             continue
-        if any(os.path.basename(a) == "supervisord" for a in args[:3]) and \
-                any(a == conf or a == "-c" + conf or a == "--configuration=" + conf for a in args):
+        if not any(os.path.basename(a) in ("supervisord", "supervisor.supervisord") for a in args[:4]):
+            continue
+        try:
+            cwd = os.readlink(os.path.join(root, n, "cwd"))
+        except (IOError, OSError):
+            cwd = "/"
+        if os.path.realpath(os.path.join(cwd, config_of(args))) == os.path.realpath(conf):
             return True
     return False
 
 
+def config_of(args):
+    # supervisord's -c, also as -nc, -c<path> and --configuration=<path>.
+    # Without one it takes the distro's.
+    for i, a in enumerate(args):
+        if a.startswith("--configuration="):
+            return a.split("=", 1)[1]
+        short = a[1:].split("c", 1)
+        if a == "--configuration" or (a.startswith("-") and not a.startswith("--") and len(short) == 2 and not short[0].strip("nstkvh")):
+            return short[1] if a != "--configuration" and short[1] else (args[i + 1:] + [""])[0]
+    for p in ("/etc/supervisord.conf", "/etc/supervisor/supervisord.conf"):
+        if os.path.exists(p):
+            return p
+    return ""
+
+
 def tool(name):
-    d = os.environ.get("VISOR_BRIDGE_BIN")  # tests only
+    # Tests only, and never as root.
+    d = os.environ.get("VISOR_BRIDGE_BIN") if os.geteuid() != 0 else None
     for d in [d] if d else ["/usr/bin", "/bin"]:
         p = os.path.join(d, name)
         if os.access(p, os.X_OK):
@@ -474,19 +495,26 @@ class Job(object):
 
 
 def make_dir(path):
-    # One folder, where the one above it exists and no part is a symlink.
-    if not os.path.isabs(path) or os.path.normpath(path) != path or "\0" in path:
+    # One folder, where the one above it exists and no part is a symlink. As
+    # root, only where nobody else can write on the way: they could swap a
+    # folder for a link between a look and the mkdir.
+    if not os.path.isabs(path) or path.startswith("//") or os.path.normpath(path) != path or "\0" in path:
         raise ValueError("not a plain path: " + path)
     part = os.path.dirname(path)
     while True:
         st = os.lstat(part)
         if not stat.S_ISDIR(st.st_mode):
             raise ValueError(part + " is a link or not a folder")
+        if os.geteuid() == 0 and (st.st_uid != 0 or st.st_mode & 0o022):
+            raise ValueError("root doesn't create a folder below " + part + ", because another user can write there")
         if part == "/":
             break
         part = os.path.dirname(part)
-    os.mkdir(path, 0o755)  # refuses anything that is there
-    os.chmod(path, 0o755)  # whatever the umask is
+    old = os.umask(0o022)
+    try:
+        os.mkdir(path, 0o755)  # refuses anything that is there
+    finally:
+        os.umask(old)
 
 
 def hello():

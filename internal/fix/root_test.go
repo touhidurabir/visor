@@ -150,7 +150,7 @@ func TestTakeoverStartsNothingWhenSomethingIsLeft(t *testing.T) {
 	}
 	a := &standIn{do: func(admin.Op) (admin.Result, error) { return admin.Result{}, nil }} // says it worked, did nothing
 	r := Run(context.Background(), p, Env{Admin: a}, func(Progress) {})
-	if !errors.Is(r.Err, ErrStillThere) || !strings.Contains(r.Output, "slow.sh") || !strings.Contains(r.Output, "supervisord") {
+	if !errors.Is(r.Err, ErrStillThere) || !strings.Contains(r.Output, "process ") {
 		t.Errorf("%+v", r)
 	}
 }
@@ -287,6 +287,9 @@ func TestOpenSocket(t *testing.T) {
 			t.Errorf("%s: %+v", name, r)
 		}
 	}
+	if e := Explain(Failure{Fix: OpenSocket, Err: admin.ErrDismissed, Undone: true}); strings.Contains(e.What, "put the old") {
+		t.Errorf("says it did nothing and that it took something back: %s", e.What)
+	}
 	if e := Explain(Failure{Fix: OpenSocket, Err: AdminError{"restart", admin.CodeGone}, Undone: true}); !strings.Contains(e.What, "put the old supervisord.conf back") {
 		t.Errorf("%+v", e)
 	}
@@ -304,7 +307,7 @@ func TestOpenSocket(t *testing.T) {
 	}
 
 	// supervisord's parser refuses the change: nobody is asked either.
-	if r := Run(context.Background(), plan, Env{Admin: a, Backups: backups, Check: func(context.Context, string, string) (string, bool, bool) { return noCommand, false, true }}, func(Progress) {}); !errors.Is(r.Err, ErrConfigRefused) || len(a.calls) != 0 || read() != plan.Before {
+	if r := Run(context.Background(), plan, Env{Admin: a, Backups: backups, Check: func(context.Context, string, string, string) (string, bool, bool) { return noCommand, false, true }}, func(Progress) {}); !errors.Is(r.Err, ErrConfigRefused) || len(a.calls) != 0 || read() != plan.Before {
 		t.Errorf("%+v %v", r, a.calls)
 	}
 	if left, _ := filepath.Glob(i.Dir() + "/.visor-check-*"); len(left) != 0 {
@@ -326,7 +329,7 @@ func TestUndoConf(t *testing.T) {
 	if err := os.WriteFile(i.ConfigPath(), []byte(after), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r := Run(context.Background(), PlanUndoConf(i.ConfigPath(), before, after, f.D.Transport), Env{Backups: apply.Backups{Dir: t.TempDir()}}, func(Progress) {})
+	r := Run(context.Background(), PlanUndoConf(i.ConfigPath(), before, after, f.D.Transport, f.Supervisord, i.Dir()), Env{Backups: apply.Backups{Dir: t.TempDir()}}, func(Progress) {})
 	if b, _ := os.ReadFile(i.ConfigPath()); r.Err != nil || string(b) != before {
 		t.Errorf("%+v", r)
 	}

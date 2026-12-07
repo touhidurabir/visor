@@ -15,7 +15,8 @@ type Target struct {
 	Socket  string // its unix socket
 	// Label is its launchd job, "" when it was started by hand.
 	Label string
-	// StopWait is the longest stopwaitsecs of its programs.
+	// StopWait is how long its programs may take to stop, one group after
+	// the other.
 	StopWait time.Duration
 }
 
@@ -63,7 +64,7 @@ while ps -ax -o ppid= | grep -q "^ *$pid\$"; do
 	n=$((n + 1))
 	if [ "$n" -gt 10 ]; then
 		echo "Still running below it:"
-		ps -ax -o ppid=,pid=,command= | grep "^ *$pid "
+		ps -ax -o ppid=,pid=,comm= | grep "^ *$pid "
 		return 25
 	fi
 	sleep 1

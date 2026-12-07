@@ -40,7 +40,7 @@ func closed(t *testing.T, label string) (*DoctorService, *supervisortest.Instanc
 	d.startWait = 10 * time.Second
 	d.find = func() (string, string, error) { return bin, "4.2.5", nil }
 	d.fixes.procs, d.fixes.root = procs.List, os.Getuid()
-	d.fixes.systemJob = func(context.Context, int) string { return label }
+	d.fixes.systemJob = func(context.Context, int) (string, bool) { return label, true }
 	return d, i
 }
 
@@ -50,7 +50,7 @@ func TestDeniedSaysWhyWhenNothingIsSafe(t *testing.T) {
 	if v.Situation != string(doctor.Denied) || len(v.Fixes) != 1 || v.Fixes[0].ID != fix.OpenSocket {
 		t.Fatalf("%s %+v %+v", v.Situation, v.Fixes, v.Guide)
 	}
-	d.fixes.systemJob = func(context.Context, int) string { return "" }
+	d.fixes.systemJob = func(context.Context, int) (string, bool) { return "", true }
 	v = d.Run()
 	if len(v.Fixes) != 0 || v.Guide == nil || v.Guide.ID != fix.GuideRoot || !strings.Contains(v.Guide.Text, "foreground") {
 		t.Fatalf("%+v %+v", v.Fixes, v.Guide)
@@ -82,6 +82,13 @@ func TestOpenSocketAndPutItBack(t *testing.T) {
 		t.Errorf("%+v", v.Fixes)
 	}
 	writeFile(t, i.ConfigPath(), string(after), 0o600)
+	// Nor when supervisord couldn't start again.
+	good := d.fixes.check
+	d.fixes.check = func(context.Context, string, string, string) (string, bool, bool) { return "Error: x", false, true }
+	if v := d.Run(); len(v.Fixes) != 0 {
+		t.Errorf("offered although it would stay down: %+v", v.Fixes)
+	}
+	d.fixes.check = good
 	// The test's socket doesn't go back to root, so the checks can't say it
 	// worked, but the file does.
 	d.startWait = time.Second
@@ -122,7 +129,7 @@ func TestTakeoverDismissedOffersItAgain(t *testing.T) {
 	d.startWait = 10 * time.Second
 	d.find = func() (string, string, error) { return bin, "4.2.5", nil }
 	d.fixes.procs, d.fixes.root = procs.List, os.Getuid()
-	d.fixes.systemJob = func(context.Context, int) string { return "homebrew.mxcl.supervisor" }
+	d.fixes.systemJob = func(context.Context, int) (string, bool) { return "homebrew.mxcl.supervisor", true }
 	answer := func(admin.Op) (admin.Result, error) { return admin.Result{}, admin.ErrDismissed }
 	d.fixes.admin = adminFunc(func(o admin.Op) (admin.Result, error) { return answer(o) })
 	v := d.Run()

@@ -30,6 +30,7 @@ type LinuxFacts struct {
 	Alive     []procs.Supervisord
 	Left      []procs.Left
 	Check     string // what supervisord's parser says is wrong
+	Unchecked string // why the parser couldn't be asked, "" when it was
 	// Closed: supervisord.conf and all folders above it are root's alone.
 	Closed bool
 	Root   int // root's user number; the tester's in tests
@@ -126,7 +127,10 @@ func planLinuxOpen(f LinuxFacts) (Plan, Guide) {
 	if f.Check != "" {
 		return Plan{}, GuideConfig
 	}
-	op, err := admin.ChangeConf(f.D.ConfigPath, next, apply.Hash(f.Content), f.Unit, LongestStop(f.Inv))
+	if f.Unchecked != "" {
+		return Plan{}, GuideUnchecked
+	}
+	op, err := admin.ChangeConf(f.D.ConfigPath, next, apply.Hash(f.Content), f.Unit, StopTime(f.Inv))
 	if err != nil {
 		return Plan{}, ""
 	}
@@ -144,7 +148,7 @@ func planLinuxOpen(f LinuxFacts) (Plan, Guide) {
 	p.add(Step{Title: "Change supervisord.conf", Detail: "The file as it is now is kept, and put back if supervisord doesn’t start with the change", Admin: true},
 		sequence{keepConf{f.D.ConfigPath, string(f.Content)}, asAdmin{Op: op, Conf: f.D.ConfigPath}})
 	p.more(Step{Title: "Restart supervisord", Detail: restart, Admin: true})
-	p.Commands = "# add under [unix_http_server] in " + f.D.ConfigPath + "\n" + addedLine(f.Content, next) + "\n" + op.Shown()
+	p.Commands = "# add under [unix_http_server] in " + oneLine(f.D.ConfigPath) + "\n" + addedLine(f.Content, next) + "\n" + op.Shown()
 	return p.seal(), ""
 }
 
@@ -157,7 +161,7 @@ func PlanLinuxUndoConf(conf, before, after, unit string, stopWait time.Duration)
 	}
 	p := Plan{ID: UndoConf, Title: "Put supervisord.conf back", Button: "Put it back", Meta: LinuxFacts{}.asks(),
 		Warnings: []string{"Your programs restart. Visor can’t reach supervisord afterwards."}, File: conf, Before: after, After: before,
-		Commands: "# take the chown= line out of " + conf + " again\n" + op.Shown()}
+		Commands: "# take the chown= line out of " + oneLine(conf) + " again\n" + op.Shown()}
 	p.add(Step{Title: "Put the old file back", Admin: true}, asAdmin{Op: op, Conf: conf})
 	p.more(Step{Title: "Restart supervisord", Admin: true})
 	return p.seal(), nil

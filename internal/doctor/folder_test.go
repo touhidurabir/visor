@@ -94,3 +94,19 @@ func TestWritableFixRefusesSystemFolder(t *testing.T) {
 		t.Errorf("%+v", steps)
 	}
 }
+
+// A group or user from a config or a server stays one word when the command
+// is pasted.
+func TestNamesInCommandsAreQuoted(t *testing.T) {
+	const bad = "x$(touch y)"
+	all := allCommands(GroupFix(SocketFacts{User: bad, Chown: "root:" + bad}).Steps) +
+		allCommands(GroupFix(SocketFacts{User: bad}).Steps) +
+		allCommands(WritableFix(FolderFacts{Dir: "/etc/supervisor/conf.d", User: bad, Group: bad})) +
+		allCommands(RemoteWriteFix(bad, RemoteFacts{ConfigPath: "/etc/supervisor/supervisord.conf", IncludeDir: "/etc/supervisor/conf.d", IncludeGroup: bad}))
+	if strings.Contains(strings.ReplaceAll(all, "'"+bad+"'", ""), bad) {
+		t.Errorf("not quoted:\n%s", all)
+	}
+	if c := allCommands(GroupFix(SocketFacts{Chown: "root:ops"}).Steps); !strings.Contains(c, "usermod -aG ops $USER") {
+		t.Errorf("%s", c)
+	}
+}

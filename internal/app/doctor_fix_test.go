@@ -31,7 +31,9 @@ func quietHost() fixHost {
 		devTools:  func() bool { return true },
 		loaded:    func(context.Context) bool { return false },
 		procs:     func(context.Context) ([]procs.Proc, error) { return nil, nil },
-		check:     func(context.Context, string, string) (string, bool, bool) { return "", true, true },
+		check:     func(context.Context, string, string, string) (string, bool, bool) { return "", true, true },
+		systemJob: func(context.Context, int) (string, bool) { return "", true },
+		userJob:   func(context.Context, int) (string, bool) { return "", true },
 		unitKnown: func(context.Context, string) bool { return false },
 		journal:   func(context.Context, string, time.Time) string { return "" },
 		rootOnly:  func(string) error { return nil },
@@ -114,7 +116,7 @@ func TestFixStartDiesAtOnce(t *testing.T) {
 	d, _, _ := newDoctor(t, conf, "", nil)
 	script(t, d, "echo '==> Successfully started `supervisor`'")
 	key := onlyFix(t, d.Run()).Key
-	d.fixes.check = func(context.Context, string, string) (string, bool, bool) {
+	d.fixes.check = func(context.Context, string, string, string) (string, bool, bool) {
 		return "Error: program section program:q does not specify a command in section 'program:q' (file: '" + ini + "')", false, true
 	}
 	// It was fine when it was shown and isn't now: the plan is another one.
@@ -129,11 +131,11 @@ func TestFixStartDiesAtOnce(t *testing.T) {
 	// The check passes before the start and finds it after.
 	calls := 0
 	bad := d.fixes.check
-	d.fixes.check = func(ctx context.Context, a, b string) (string, bool, bool) {
+	d.fixes.check = func(ctx context.Context, a, b, c string) (string, bool, bool) {
 		if calls++; calls <= 2 {
 			return "", true, true
 		}
-		return bad(ctx, a, b)
+		return bad(ctx, a, b, c)
 	}
 	v, err := d.Fix("start", onlyFix(t, d.Run()).Key)
 	if err != nil || v.Failure == nil || v.Failure.Arg != ini {
@@ -535,5 +537,25 @@ func TestProtectedFolderIsReadyWhereVisorCanAsk(t *testing.T) {
 	d.fixes.rootOnly = func(string) error { return os.ErrPermission }
 	if v := d.Run(); v.Situation != string(doctor.NotWritable) {
 		t.Errorf("%s", v.Situation)
+	}
+}
+
+// A supervisord whose config can't be judged isn't stopped, not even when
+// its socket is gone.
+func TestUncheckedSupervisordIsLeftAlone(t *testing.T) {
+	conf, _ := downConf(t)
+	d, _, _ := newDoctor(t, conf, "", nil)
+	d.fixes.procs = func(context.Context) ([]procs.Proc, error) {
+		return []procs.Proc{{PID: os.Getpid(), PPID: 1, UID: os.Getuid(), Command: "supervisord -c " + conf}}, nil
+	}
+	if p := onlyFix(t, d.Run()); len(p.Steps) != 2 {
+		t.Fatalf("%+v", p)
+	}
+	d.fixes.check = func(context.Context, string, string, string) (string, bool, bool) {
+		return "Error: Format string 'x' for 'program:a.command' contains names ('ENV_X') which cannot be expanded.", false, false
+	}
+	v := d.Run()
+	if len(v.Fixes) != 0 || v.Guide == nil || v.Guide.ID != fix.GuideUnchecked || !strings.Contains(v.Guide.Text, "ENV_") || !strings.HasPrefix(v.Guide.Commands, "kill ") {
+		t.Errorf("%+v %+v", v.Fixes, v.Guide)
 	}
 }

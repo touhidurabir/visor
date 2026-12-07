@@ -45,15 +45,24 @@ func Loaded(ctx context.Context) bool {
 }
 
 // SystemJob is the launchd job of the whole Mac that runs pid, "" when none
-// does: it was started by hand.
-func SystemJob(ctx context.Context, pid int) string {
+// does: it was started by hand. ok is false when launchd couldn't be asked.
+func SystemJob(ctx context.Context, pid int) (label string, ok bool) {
+	return jobOf(ctx, "system", pid)
+}
+
+// UserJob is the same among this user's own jobs.
+func UserJob(ctx context.Context, pid int) (label string, ok bool) {
+	return jobOf(ctx, "gui/"+itoa(os.Getuid()), pid)
+}
+
+func jobOf(ctx context.Context, domain string, pid int) (string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "/bin/launchctl", "print", "system").Output()
-	if err != nil {
-		return ""
+	out, err := exec.CommandContext(ctx, "/bin/launchctl", "print", domain).Output()
+	if err != nil || !strings.Contains(string(out), "services = {") {
+		return "", false
 	}
-	return jobIn(string(out), pid)
+	return jobIn(string(out), pid), true
 }
 
 // jobIn finds pid in launchctl's list: "  208   -   com.apple.x".

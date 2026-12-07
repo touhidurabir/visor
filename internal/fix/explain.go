@@ -5,6 +5,7 @@
 package fix
 
 import (
+	"errors"
 	"fmt"
 	"os/user"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/touhidurabir/visor/internal/admin"
 	"github.com/touhidurabir/visor/internal/procs"
 	"github.com/touhidurabir/visor/internal/validate"
 )
@@ -87,6 +89,8 @@ func Explain(f Failure) Explanation {
 	e := explain(f)
 	if e.What == "" {
 		switch {
+		case errors.Is(f.Err, ErrAlive):
+			e.What = "Visor started nothing."
 		case f.Fix == Start || f.Err == nil:
 			e.What = "Visor started supervisord, and it stopped straight away."
 		case f.Step != "":
@@ -101,7 +105,7 @@ func Explain(f Failure) Explanation {
 	switch {
 	case f.NotUndone != nil:
 		e.What += " The old supervisord.conf couldn’t be put back: its copy is in Visor’s backups."
-	case f.Undone && f.Fix == OpenSocket:
+	case f.Undone && f.Fix == OpenSocket && !errors.Is(f.Err, admin.ErrDismissed) && !errors.Is(f.Err, admin.ErrNotAllowed) && !errors.Is(f.Err, admin.ErrNoWindow):
 		e.What += " Visor put the old supervisord.conf back."
 	}
 	var parts []string
@@ -190,6 +194,9 @@ func explain(f Failure) Explanation {
 	}
 	if e, ok := otherRuns(f); ok {
 		return e
+	}
+	if errors.Is(f.Err, ErrAlive) {
+		return Explanation{Title: "supervisord came back by itself", Why: "One with this config was running by the time Visor wanted to start it.", Do: "Check again."}
 	}
 	e := Explanation{Title: "That didn’t work", Why: "Visor doesn’t know this one.",
 		Do: "The full output is in the details. Copy it to look it up or to ask for help."}

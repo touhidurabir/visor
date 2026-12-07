@@ -123,7 +123,7 @@ async function run(plan: Plan): Promise<void> {
     const text = describeError(e)
     if (/already working/.test(text)) {
       mine = false
-      await resume()
+      if (!(await resume())) notice.value = 'Visor is already working on this. Try again in a moment.'
       return
     }
     notice.value = /something changed/i.test(text) ? 'Something changed. Look again before you start.' : text
@@ -147,9 +147,12 @@ async function resume(): Promise<boolean> {
   listen()
   if (running.value && mine) return true
   if (missed && adopt) {
-    const v = missed
+    // It may have ended a while ago: what it said, on how things are now.
+    const old = missed
     missed = null
-    adopt(v)
+    adopt(old)
+    const now = await DoctorService.Run()
+    deliver({ ...now, Failure: now.Failure ?? (now.Situation === old.Situation ? old.Failure : null), Note: now.Situation === old.Situation ? old.Note : '' })
     return true
   }
   const r = await DoctorService.Running()

@@ -169,7 +169,9 @@ func (s *DoctorService) check() checked {
 			return doctor.Ping(pingTimeout)(d)
 		},
 		Writable: platform.DirWritable,
-		Asks:     func(dir string) bool { return s.fixes.canAsk() && s.fixes.rootOnly(dir) == nil },
+		Asks: func(dir string) bool {
+			return s.fixes.canAsk() && s.fixes.rootOnly(dir) == nil && s.fixes.rootOnly(found.ConfigPath) == nil
+		},
 		Exists: func(dir string) bool {
 			fi, err := os.Stat(dir)
 			return err == nil && fi.IsDir()

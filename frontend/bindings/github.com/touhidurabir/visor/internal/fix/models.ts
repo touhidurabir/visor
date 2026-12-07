@@ -88,6 +88,11 @@ export enum Guide {
     GuideRoot = "root",
 
     /**
+     * what runs can't be stopped safely: its config couldn't be checked
+     */
+    GuideUnchecked = "unchecked",
+
+    /**
      * supervisord's parser refuses the config
      */
     GuideConfig = "config",

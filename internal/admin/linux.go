@@ -81,6 +81,9 @@ answers() {
 	done
 }
 
+# alive CONF: a supervisord with CONF runs.
+alive() { ps -C supervisord -o args= | grep -Fq -- "$1"; }
+
 # put PATH MODE_FROM: standard input becomes PATH, in one step, with the
 # owner and mode of MODE_FROM.
 put() {
@@ -148,20 +151,23 @@ func setupIn(family platform.Family, user string, owner int, conf string) (Op, e
 		shown: "sudo apt-get install -y supervisor\n# add under [unix_http_server] in " + SetupConf + "\nchown=" + user + "\nsudo systemctl enable supervisor\nsudo systemctl restart supervisor"}, nil
 }
 
-// startUnit: unit, conf.
+// startUnit: unit, conf, owner.
 const startUnit = linuxFunctions + `
-unit=$1 conf=$2
-ps -C supervisord -o args= | grep -Fq -- "$conf" && return 24
+unit=$1 conf=$2 owner=$3
+[ -f "$conf" ] && root_only "$conf" "$owner" || return 22
+alive "$conf" && return 24
 systemctl enable --now "$unit" || return 27
 answers "$conf" 60`
 
 // StartUnit starts the system's supervisord, now and at every start, when
 // none runs with conf already.
-func StartUnit(unit, conf string) (Op, error) {
+func StartUnit(unit, conf string) (Op, error) { return startUnitAs(unit, conf, 0) }
+
+func startUnitAs(unit, conf string, owner int) (Op, error) {
 	if !unitOK(unit) || !confForm.MatchString(conf) {
 		return Op{}, fmt.Errorf("%w: unit %q, config %q", ErrValue, unit, conf)
 	}
-	return Op{name: "start-unit", body: startUnit, args: []string{unit, conf}, shown: "sudo systemctl enable --now " + unit}, nil
+	return Op{name: "start-unit", body: startUnit, args: []string{unit, conf, strconv.Itoa(owner)}, shown: "sudo systemctl enable --now " + unit}, nil
 }
 
 // changeConf: conf, hash, unit, seconds, owner; file0 is the new content.
@@ -180,8 +186,17 @@ if supervisorctl -c "$conf" reload; then
 	answers "$conf" "$seconds"
 	code=$?
 	if [ "$code" = 0 ] || [ "$code" = 28 ]; then return "$code"; fi
+	refused=
+else
+	refused=1
 fi
 printf '%s' "$old" | base64 -d | put "$conf" "$conf" || return 21
+# One that still runs is left alone: systemctl restart would end it after 90
+# seconds and leave its programs behind.
+if alive "$conf"; then
+	if [ -n "$refused" ]; then return 29; fi
+	return 27
+fi
 systemctl restart "$unit"
 answers "$conf" "$seconds" && return 31
 return 27`

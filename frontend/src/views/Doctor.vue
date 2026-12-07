@@ -379,7 +379,7 @@ function openSettings() {
           </ol>
 
           <!-- What to do: one card under the checks, for every situation. -->
-          <section v-if="!running && (!answered || showChooser || situation === 'notwritable' || guide?.ID === 'root')" class="card fix" aria-label="What to do">
+          <section v-if="!running && (!answered || showChooser || situation === 'notwritable' || /^(root|unchecked)$/.test(guide?.ID ?? ''))" class="card fix" aria-label="What to do">
             <!-- All found -->
             <template v-if="situation === 'ready'">
               <div v-if="firstRun" class="toggles">
@@ -475,7 +475,7 @@ function openSettings() {
             </template>
 
             <!-- Linux: a root socket opens to a group, step by step. -->
-            <div v-if="situation === 'denied' && linux?.RootFix && !answered" class="part" data-testid="group-fix">
+            <div v-if="situation === 'denied' && linux?.RootFix && (!answered || guide?.ID === 'unchecked')" class="part" data-testid="group-fix">
               <h2 class="sec">{{ linux.RootFix.Variant === 'relogin' ? 'Log in again' : `Let the ${linux.RootFix.Group} group in` }}</h2>
               <ol class="fix-steps">
                 <li v-for="(st, i) in linux.RootFix.Steps" :key="i">
@@ -492,7 +492,7 @@ function openSettings() {
             </div>
 
             <!-- Root-only socket (and "supervisord runs as root?") -->
-            <div v-else-if="(situation === 'denied' && (!answered || guide?.ID === 'root')) || (situation === 'down' && rootHelpOpen && !answered)" :class="['part', { split: situation === 'down' }]">
+            <div v-else-if="(situation === 'denied' && (!answered || /^(root|unchecked)$/.test(guide?.ID ?? ''))) || (situation === 'down' && rootHelpOpen && !answered)" :class="['part', { split: situation === 'down' }]">
               <component :is="situation === 'denied' ? 'h2' : 'h3'" class="sec">Pick one, then check again</component>
               <details v-for="(f, i) in fixes" :key="f.title" class="option" :open="i === 0">
                 <summary>{{ f.title }}</summary>

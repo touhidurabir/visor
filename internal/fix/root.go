@@ -36,7 +36,11 @@ type RootFacts struct {
 	Alive   []procs.Supervisord
 	Started string // when Alive[0] started
 	Label   string // the launchd job that runs it, "" when none does
-	Check   string // what supervisord's parser says is wrong
+	// LabelUnknown: launchd couldn't be asked, so it may have a job.
+	LabelUnknown bool
+	Check        string // what supervisord's parser says is wrong
+	Unchecked    string // why the parser couldn't be asked, "" when it was
+	Work         string // the folder the person's own supervisord would run in
 
 	// Root is whose supervisord it is: 0, or the tester's in tests.
 	Root int
@@ -81,25 +85,36 @@ func (f RootFacts) target() (admin.Target, Refusal) {
 		return admin.Target{}, Refusal("This supervisord belongs to " + UserName(f.Alive[0].UID) + ", not to the administrator.")
 	case !ok || f.Started == "":
 		return admin.Target{}, "Visor can’t reach this supervisord’s socket."
+	case f.LabelUnknown:
+		return admin.Target{}, "Visor can’t tell whether macOS runs this supervisord as a service, which would bring it back."
+	case f.Check == "" && f.Unchecked != "":
+		return admin.Target{}, Refusal("Visor can’t tell whether supervisord would start again, so it doesn’t stop it: " + f.Unchecked + ".")
 	case readDaemonConf(f.Content, f.D.ConfigPath).password:
 		return admin.Target{}, "This supervisord asks for a username and password, which Visor never gives to the administrator’s commands."
 	}
-	return admin.Target{PID: f.Alive[0].PID, Started: f.Started, Socket: sock.Path, Label: f.Label, StopWait: LongestStop(f.Inv)}, ""
+	return admin.Target{PID: f.Alive[0].PID, Started: f.Started, Socket: sock.Path, Label: f.Label, StopWait: StopTime(f.Inv)}, ""
 }
 
-// LongestStop is the longest stopwaitsecs of the programs: supervisord
-// waits that long before it ends one itself.
-func LongestStop(inv config.Inventory) time.Duration {
-	longest := 10
+// StopTime is how long supervisord may take to stop everything. It stops
+// one group after the other, and waits for each program's stopwaitsecs
+// before it ends it itself.
+func StopTime(inv config.Inventory) time.Duration {
+	groups := map[string]int{}
 	for _, f := range inv.Files {
 		for _, p := range f.Programs {
+			secs := 10
 			v, _ := p.Section.Get("stopwaitsecs")
-			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
-				longest = max(longest, min(n, 24*60*60))
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 0 {
+				secs = min(n, 24*60*60)
 			}
+			groups[p.Group] = max(groups[p.Group], secs)
 		}
 	}
-	return time.Duration(longest) * time.Second
+	all := 10
+	for _, secs := range groups {
+		all += secs
+	}
+	return time.Duration(min(all, 24*60*60)) * time.Second
 }
 
 // processes is how many processes the programs are.
@@ -217,7 +232,7 @@ func PlanTakeover(f RootFacts) (Plan, Refusal) {
 		return Plan{}, Refusal("Visor can’t do this here: " + err.Error())
 	}
 	shown, brew := StartCommand(f.D, f.Supervisord, f.Brews)
-	start := startOnce{Conf: f.D.ConfigPath, Cmd: Cmd{Path: f.Supervisord, Args: []string{"-c", f.D.ConfigPath}, Timeout: startTimeout}}
+	start := startOnce{Conf: f.D.ConfigPath, Cmd: Cmd{Path: f.Supervisord, Args: []string{"-c", f.D.ConfigPath}, Timeout: startTimeout, Dir: f.Work}}
 	if brew != nil {
 		start.Cmd = brewServices(*brew, "start")
 	}
@@ -278,12 +293,22 @@ func PlanOpenSocket(f RootFacts) (Plan, Refusal) {
 	if w := slowPrograms(f.Inv); w != "" {
 		p.Warnings = append(p.Warnings, w)
 	}
-	p.add(Step{Title: "Check the change", Detail: "With supervisord’s own config check"}, checkChange{Supervisord: f.Supervisord, Conf: conf, Next: string(next)})
+	p.add(Step{Title: "Check the change", Detail: "With supervisord’s own config check"}, checkChange{Supervisord: f.Supervisord, Conf: conf, Next: string(next), Work: f.Work})
 	p.add(Step{Title: "Save it", Detail: "The file as it is now is kept, and put back if supervisord doesn’t start with the change"},
 		writeConf{Conf: conf, Before: string(f.Content), After: string(next)})
 	p.add(Step{Title: "Restart supervisord", Detail: restart, Admin: true}, asAdmin{Op: op})
-	p.Commands = "# add under [unix_http_server] in " + conf + "\n" + addedLine(f.Content, next) + "\n" + op.Shown()
+	p.Commands = "# add under [unix_http_server] in " + oneLine(conf) + "\n" + addedLine(f.Content, next) + "\n" + op.Shown()
 	return p.seal(), ""
+}
+
+// oneLine keeps a path inside a comment of a command people paste.
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return '?'
+		}
+		return r
+	}, s)
 }
 
 // addedLine is the line next has that before hasn't.
@@ -300,13 +325,14 @@ func addedLine(before, next []byte) string {
 // PlanUndoConf puts supervisord.conf back as it was before OpenSocket.
 // Visor is let in by now, so it asks supervisord to restart itself, without
 // a password. Afterwards the socket is root's again.
-func PlanUndoConf(conf, before, after string, t supervisor.Transport) Plan {
+func PlanUndoConf(conf, before, after string, t supervisor.Transport, supervisord, work string) Plan {
 	p := Plan{ID: UndoConf, Title: "Put supervisord.conf back", Button: "Put it back",
 		Meta: "No password needed. Visor can’t reach supervisord afterwards.", Warnings: []string{"Your programs restart."},
 		File: conf, Before: after, After: before}
+	p.add(Step{Title: "Check the old file", Detail: "With supervisord’s own config check"}, checkChange{Supervisord: supervisord, Conf: conf, Next: before, Work: work})
 	p.add(Step{Title: "Put the old file back"}, writeConf{Conf: conf, Before: after, After: before})
 	p.add(Step{Title: "Restart supervisord"}, restartSelf{URL: t.URL(), transport: t})
-	p.Commands = "# take the chown= line out of " + conf + " again\nsupervisorctl -c " + shellQuote(conf) + " reload"
+	p.Commands = "# take the chown= line out of " + oneLine(conf) + " again\nsupervisorctl -c " + shellQuote(conf) + " reload"
 	return p.seal()
 }
 
@@ -381,6 +407,9 @@ func (a asAdmin) run(ctx context.Context, r *runner) error {
 		}
 		_, _ = fmt.Fprintln(r.out, l)
 	}
+	if err := ctx.Err(); err != nil {
+		return err // cancelled while Visor looked: nobody is asked
+	}
 	res, err := r.Admin.Run(ctx, a.Op, func(l string) { came = true; line(l) })
 	if !came && res.Output != "" {
 		for _, l := range strings.Split(res.Output, "\n") {
@@ -413,7 +442,7 @@ func (gone) run(ctx context.Context, r *runner) error {
 		left = nil
 		for _, w := range r.watched {
 			if slices.ContainsFunc(ps, func(p procs.Proc) bool { return p.PID == w.PID && p.Command == w.Command }) {
-				left = append(left, fmt.Sprintf("%d %s", w.PID, w.Command))
+				left = append(left, fmt.Sprintf("process %d, %s", w.PID, programOf(w.Command)))
 			}
 		}
 		if len(left) == 0 {
@@ -427,6 +456,16 @@ func (gone) run(ctx context.Context, r *runner) error {
 	}
 	_, _ = fmt.Fprintln(r.out, "Still running:\n"+strings.Join(left, "\n"))
 	return ErrStillThere
+}
+
+// programOf is a command without its arguments, which may hold secrets and
+// end up in a bug report.
+func programOf(command string) string {
+	w, _, more := strings.Cut(command, " ")
+	if more {
+		return w + " …"
+	}
+	return w
 }
 
 // asideNow moves root's files out of the way as they are at that moment.
@@ -450,7 +489,7 @@ var ErrConfigRefused = errors.New("supervisord refuses the changed config")
 // checkChange asks supervisord's parser about the changed file before the
 // person types a password. The copy lies beside the real one, so paths that
 // depend on its folder mean the same.
-type checkChange struct{ Supervisord, Conf, Next string }
+type checkChange struct{ Supervisord, Conf, Next, Work string }
 
 func (c checkChange) run(ctx context.Context, r *runner) error {
 	if r.Check == nil || c.Supervisord == "" {
@@ -465,7 +504,7 @@ func (c checkChange) run(ctx context.Context, r *runner) error {
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	if out, ok, ran := r.Check(ctx, c.Supervisord, f.Name()); ran && !ok {
+	if out, ok, ran := r.Check(ctx, c.Supervisord, f.Name(), c.Work); !ran || !ok {
 		_, _ = fmt.Fprintln(r.out, strings.ReplaceAll(out, f.Name(), c.Conf))
 		return ErrConfigRefused
 	}

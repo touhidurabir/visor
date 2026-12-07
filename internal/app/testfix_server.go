@@ -30,7 +30,8 @@ func testFixHost(h fixHost) fixHost {
 	// supervisord is the tester's; VISOR_TEST_JOB is its launchd job.
 	h.admin = admin.StandIn(os.Getenv("VISOR_TEST_ADMIN"))
 	h.root = os.Getuid()
-	h.systemJob = func(context.Context, int) string { return os.Getenv("VISOR_TEST_JOB") }
+	h.systemJob = func(context.Context, int) (string, bool) { return os.Getenv("VISOR_TEST_JOB"), true }
+	h.userJob = func(context.Context, int) (string, bool) { return "", true }
 	// On Linux, VISOR_TEST_PREFIX is the folder that stands for the system.
 	system := os.Getenv("VISOR_TEST_PREFIX")
 	h.unitKnown = func(context.Context, string) bool { return system != "" }

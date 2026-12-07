@@ -85,6 +85,15 @@ func TestStartUnitNeverASecond(t *testing.T) {
 	if s, err := b.StartUnit(context.Background(), etcConf); err != nil || s.State != "running" || calls(dir) != "" {
 		t.Errorf("%v %+v %s", err, s, calls(dir))
 	}
+	for _, style := range []string{"-nc\x00" + etcConf, "-c" + etcConf, "--configuration=" + etcConf, "-c\x00../etc/supervisor/supervisord.conf"} {
+		if err := os.WriteFile(filepath.Join(p, "cmdline"), []byte("/usr/bin/python3\x00-m\x00supervisor.supervisord\x00"+style+"\x00"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Symlink("/usr", filepath.Join(p, "cwd"))
+		if s, err := b.StartUnit(context.Background(), etcConf); err != nil || s.State != "running" || calls(dir) != "" {
+			t.Errorf("%q isn't seen: %v %+v", style, err, s)
+		}
+	}
 	if s, err := b.StartUnit(context.Background(), "/srv/other.conf"); err != nil || s.State != "active" {
 		t.Errorf("another config's: %v %+v", err, s)
 	}
@@ -151,6 +160,7 @@ func TestCreateDir(t *testing.T) {
 		"relative":           "x",
 		"dot dot":            dir + "/conf.d/../y",
 		"a slash at the end": dir + "/z/",
+		"two slashes":        "/" + dir + "/q",
 		"nothing":            "",
 	} {
 		if err := b.CreateDir(context.Background(), p); err == nil {

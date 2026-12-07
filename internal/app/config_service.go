@@ -481,7 +481,7 @@ func (s *ConfigService) Folder() FolderView {
 	dir, _ := s.rt.newFileHome()
 	if !s.rt.Remote() {
 		v := folderView(dir, os.Stat, platform.DirWritable, ownerName)
-		if !v.Writable && !v.Missing && s.asks && s.rt.saver.may(filepath.Join(dir, "x")) {
+		if !v.Writable && !v.Missing && s.asks && s.rt.saver.may(s.rt.confPath(), filepath.Join(dir, "x")) {
 			v.Writable, v.Admin = true, true
 		}
 		return v

@@ -172,7 +172,7 @@ func TestTakeOverStopsBeforeBootout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := sh(t, o, bin); r.Code != CodeLeft || !strings.Contains(r.Output, "slow.sh") {
+	if r := sh(t, o, bin); r.Code != CodeLeft || !strings.Contains(r.Output, "Still running below it") || strings.Contains(r.Output, "slow.sh") {
 		t.Fatalf("%+v", r)
 	}
 	if _, err := os.Stat(calls); err == nil {

@@ -37,7 +37,7 @@ func adminReason(f Failure) (Explanation, bool) {
 			Why: "Starting yours now would run that twice.", Do: "The details name it. Stop it, then check again."}, true
 	case errors.Is(f.Err, ErrConfigRefused):
 		e := configMistake(f.Output, f.Facts.Config)
-		e.What = "Visor asked supervisord about the change first, and it said no. Nothing was changed."
+		e.What = "Visor asked supervisord about the change first, and it didn’t say yes. Nothing was changed."
 		return e, true
 	}
 	var ae AdminError
@@ -64,8 +64,11 @@ func adminReason(f Failure) (Explanation, bool) {
 		return Explanation{Title: "A program didn’t stop", What: "supervisord was asked to stop its programs, and at least one still runs. The others are stopped.",
 			Why: "Visor left the administrator’s supervisord running: without it, that program would go on alone.", Do: "The details name it. Try again, or stop it first."}, true
 	case admin.CodeSlow:
-		return Explanation{Title: "supervisord is still stopping its programs", What: "It was asked to restart and hasn’t come back yet.",
+		return Explanation{Title: "supervisord is still stopping its programs", What: "It was asked to restart and hasn’t come back yet. The change stays in place.",
 			Why: "A program takes very long to stop.", Do: "Wait a moment, then check again."}, true
+	case admin.CodeRefused:
+		return Explanation{Title: "supervisord didn’t take the restart", What: "Visor put the old supervisord.conf back. supervisord runs on as before, and nothing was stopped.",
+			Why: "supervisorctl couldn’t reach it: the details say why, for example a wrong serverurl= in [supervisorctl].", Do: "Correct that, then try again."}, true
 	case admin.CodeUnsafe:
 		return Explanation{Title: "Visor won’t change this as the administrator", What: "Nothing was changed.",
 			Why: "Somebody other than the administrator can write to a folder on the way, so they could swap the file.", Do: "The details name the place."}, true

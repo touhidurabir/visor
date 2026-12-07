@@ -26,6 +26,9 @@ type Cmd struct {
 	Path      string
 	Args, Env []string
 	Timeout   time.Duration
+	// Dir is the folder it runs in, the temporary one when "". A supervisord
+	// hands its own to programs without directory=.
+	Dir string
 }
 
 // Progress is what a running fix says: which step, how it goes ("run",
@@ -71,7 +74,7 @@ type Env struct {
 	Admin   admin.Runner  // asks for the administrator; nil when a plan has no such step
 	Backups apply.Backups // where a changed supervisord.conf is kept
 	// Check is CheckConfig.
-	Check func(ctx context.Context, supervisord, conf string) (out string, ok, ran bool)
+	Check func(ctx context.Context, supervisord, conf, work string) (out string, ok, ran bool)
 }
 
 // runner is what an action works with.
@@ -119,7 +122,10 @@ func Run(ctx context.Context, p Plan, env Env, emit func(Progress)) Result {
 			begin(n)
 		}
 		begin(i)
-		err := a.run(ctx, r)
+		err := ctx.Err() // cancelled before it began: above all, no password window
+		if err == nil {
+			err = a.run(ctx, r)
+		}
 		if err == nil {
 			err = ctx.Err()
 		}
@@ -127,6 +133,10 @@ func Run(ctx context.Context, p Plan, env Env, emit func(Progress)) Result {
 		if err != nil {
 			emit(Progress{Fix: p.ID, Step: at, State: "failed"})
 			res := Result{Step: p.Steps[at].Title, Err: err, Kept: r.kept}
+			var ae AdminError
+			if errors.As(err, &ae) && ae.Code == admin.CodeSlow {
+				r.undo = nil // it is on its way back with the change
+			}
 			for j := len(r.undo) - 1; j >= 0; j-- {
 				// Not ctx: a cancelled fix takes its changes back too.
 				if uerr := r.undo[j](context.WithoutCancel(ctx)); uerr != nil {
@@ -230,7 +240,9 @@ func (c command) run(ctx context.Context, r *runner) error {
 		defer cancel()
 	}
 	cmd := exec.CommandContext(ctx, c.Path, c.Args...)
-	cmd.Dir = os.TempDir()
+	if cmd.Dir = c.Dir; cmd.Dir == "" {
+		cmd.Dir = os.TempDir()
+	}
 	cmd.Env = os.Environ()
 	if len(r.Path) > 0 {
 		cmd.Env = append(cmd.Env, "PATH="+strings.Join(r.Path, string(os.PathListSeparator)))

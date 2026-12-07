@@ -19,7 +19,7 @@ var includeFiles = regexp.MustCompile(`(?mi)^files[ \t]*[=:].*(?:\r?\n[ \t]+\S.*
 // be wrong where a config depends on something the copy hasn't got. ran is
 // false when the setup can't be copied, for example because only root may
 // read one of its files.
-func CheckWith(ctx context.Context, supervisord, conf string, changed map[string][]byte) (out string, ok, ran bool) {
+func CheckWith(ctx context.Context, supervisord, conf, work string, changed map[string][]byte) (out string, ok, ran bool) {
 	main, err := os.ReadFile(filepath.Clean(conf))
 	if err != nil {
 		return "", false, false
@@ -69,7 +69,7 @@ func CheckWith(ctx context.Context, supervisord, conf string, changed map[string
 	if err := os.WriteFile(to, replaceInclude(main, filepath.Join(tmp, "*.conf")), 0o600); err != nil {
 		return "", false, false
 	}
-	out, ok, ran = CheckConfig(ctx, supervisord, to)
+	out, ok, ran = CheckConfig(ctx, supervisord, to, work)
 	return strings.NewReplacer(append(names, to, conf)...).Replace(out), ok, ran
 }
 

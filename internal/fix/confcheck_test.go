@@ -34,7 +34,7 @@ func realSupervisord(t *testing.T) string {
 	}
 	if _, _, ran := func() (string, bool, bool) {
 		c, _ := testConf(t, "")
-		return CheckConfig(context.Background(), bin, c)
+		return CheckConfig(context.Background(), bin, c, filepath.Dir(c))
 	}(); !ran {
 		t.Skip("this supervisord has no Python first line")
 	}
@@ -52,7 +52,7 @@ func TestCheckConfig(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			conf, _ := testConf(t, c.program)
-			out, ok, ran := CheckConfig(context.Background(), bin, conf)
+			out, ok, ran := CheckConfig(context.Background(), bin, conf, filepath.Dir(conf))
 			if !ran || ok != (c.says == "") || !strings.Contains(out, c.says) {
 				t.Errorf("out %q, ok %v, ran %v", out, ok, ran)
 			}
@@ -69,7 +69,7 @@ func TestCheckConfig(t *testing.T) {
 func TestCheckConfigDoesNotJudgeEnvironmentNames(t *testing.T) {
 	bin := realSupervisord(t)
 	conf, _ := testConf(t, "[program:a]\ncommand=/bin/cat %(ENV_ONLY_SUPERVISORD_HAS_IT)s\n")
-	if out, _, ran := CheckConfig(context.Background(), bin, conf); ran {
+	if out, _, ran := CheckConfig(context.Background(), bin, conf, filepath.Dir(conf)); ran {
 		t.Errorf("judged it: %s", out)
 	}
 }
@@ -82,14 +82,14 @@ func TestCheckConfigRunsOnlyPython(t *testing.T) {
 		if err := os.WriteFile(bin, []byte(first+"\ntouch "+dir+"/ran\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, ran := CheckConfig(context.Background(), bin, conf); ran {
+		if _, _, ran := CheckConfig(context.Background(), bin, conf, filepath.Dir(conf)); ran {
 			t.Errorf("%s: ran", name)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "ran")); err == nil {
 		t.Error("the script itself ran")
 	}
-	if _, _, ran := CheckConfig(context.Background(), filepath.Join(dir, "nope"), conf); ran {
+	if _, _, ran := CheckConfig(context.Background(), filepath.Join(dir, "nope"), conf, dir); ran {
 		t.Error("a missing supervisord ran")
 	}
 }

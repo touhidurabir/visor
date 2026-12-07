@@ -35,7 +35,7 @@ func protect(t *testing.T) *protected {
 	p := &protected{tab: newTab(rt, func(string, any) {}, ""), i: i, dir: filepath.Join(i.Dir(), "conf.d")}
 	waitOverview(t, p.tab.Server, 10*time.Second, "connected", func(v OverviewView) bool { return v.Server.Health == "ok" })
 	rt.saver = &adminSaver{canAsk: func() bool { return true }, rootOnly: func(path string) error {
-		if strings.HasPrefix(path, p.dir) {
+		if strings.HasPrefix(path, p.dir) || path == i.ConfigPath() {
 			return nil
 		}
 		return admin.ErrUnsafePath
@@ -275,24 +275,27 @@ func TestAdminOnlyWhereItIsSafe(t *testing.T) {
 	}
 	_ = os.Chmod(p.dir, 0o500)
 	s := p.tab.RT.saver
-	if s.may(link) {
+	if s.may(p.i.ConfigPath(), link) {
 		t.Error("a link")
 	}
-	if s.may("/somewhere/else.ini") {
+	if s.may("/home/penny/supervisord.conf", filepath.Join(p.dir, "sleeper.ini")) {
+		t.Error("a supervisord.conf of the person's chose the folder")
+	}
+	if s.may(p.i.ConfigPath(), "/somewhere/else.ini") {
 		t.Error("a folder others can write")
 	}
-	if !s.may(filepath.Join(p.dir, "sleeper.ini")) || !s.may(filepath.Join(p.dir, "new.ini")) {
+	if !s.may(p.i.ConfigPath(), filepath.Join(p.dir, "sleeper.ini")) || !s.may(p.i.ConfigPath(), filepath.Join(p.dir, "new.ini")) {
 		t.Error("a file of root's alone")
 	}
 	if err := s.change(admin.Change{Path: p.dir + "/big.ini", Content: make([]byte, admin.MaxFile+1)}); !errors.Is(err, apply.ErrNotWritable) || p.asked != 0 {
 		t.Errorf("too big: %v", err)
 	}
 	s.canAsk = func() bool { return false } // a Mac
-	if s.may(filepath.Join(p.dir, "sleeper.ini")) {
+	if s.may(p.i.ConfigPath(), filepath.Join(p.dir, "sleeper.ini")) {
 		t.Error("on a Mac")
 	}
 	var none *adminSaver // a server's tab
-	if none.may(filepath.Join(p.dir, "sleeper.ini")) {
+	if none.may(p.i.ConfigPath(), filepath.Join(p.dir, "sleeper.ini")) {
 		t.Error("on a server")
 	}
 }

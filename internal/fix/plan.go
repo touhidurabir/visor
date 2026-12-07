@@ -46,6 +46,7 @@ const (
 	GuideAliveOther    Guide = "alive-other"    // another user's supervisord runs this config
 	GuideLeftOther     Guide = "left-other"     // another user's programs are left running
 	GuideRoot          Guide = "root"           // root's supervisord, where no fix is safe
+	GuideUnchecked     Guide = "unchecked"      // what runs can't be stopped safely: its config couldn't be checked
 	GuideConfig        Guide = "config"         // supervisord's parser refuses the config
 )
 

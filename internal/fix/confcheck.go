@@ -3,6 +3,8 @@ package fix
 import (
 	"bufio"
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,8 +15,12 @@ import (
 
 // checkScript reads a config the way supervisord does at its start and
 // stops there: no program runs and no file is made.
-const checkScript = `import sys
+// It works in the folder supervisord would, because a path in a config can
+// be relative to that. Python looked for its modules before.
+const checkScript = `import os, sys
 from supervisor.options import ServerOptions
+sys.path[:] = [p for p in sys.path if p]
+os.chdir(sys.argv[2])
 ServerOptions().realize(["-c", sys.argv[1]])`
 
 const checkTimeout = 10 * time.Second
@@ -24,9 +30,11 @@ const checkTimeout = 10 * time.Second
 var otherEnv = regexp.MustCompile(`contains names \([^)]*ENV_[^)]*\) which cannot be expanded`)
 
 // CheckConfig asks supervisord's own parser about the config at conf, with
-// the Python the supervisord file names in its first line. out is what it
-// says is wrong. ran is false when it couldn't be asked: that is no verdict.
-func CheckConfig(ctx context.Context, supervisord, conf string) (out string, ok, ran bool) {
+// the Python the supervisord file names in its first line. work is the
+// folder supervisord would run in. out is what it says is wrong. ran is
+// false when it couldn't be asked: that is no verdict, and nothing that runs
+// may be stopped on the strength of it.
+func CheckConfig(ctx context.Context, supervisord, conf, work string) (out string, ok, ran bool) {
 	python := pythonOf(supervisord)
 	if python == nil {
 		return "", false, false
@@ -38,7 +46,7 @@ func CheckConfig(ctx context.Context, supervisord, conf string) (out string, ok,
 	defer func() { _ = os.RemoveAll(dir) }()
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, python[0], append(python[1:], "-c", checkScript, conf)...)
+	cmd := exec.CommandContext(ctx, python[0], append(python[1:], "-c", checkScript, conf, work)...)
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
 	b, err := cmd.CombinedOutput()
@@ -46,10 +54,36 @@ func CheckConfig(ctx context.Context, supervisord, conf string) (out string, ok,
 	switch {
 	case err == nil:
 		return out, true, true
-	case ctx.Err() != nil || !strings.Contains("\n"+out, "\nError: ") || otherEnv.MatchString(out):
+	case ctx.Err() != nil || !strings.Contains("\n"+out, "\nError: ") || otherEnv.MatchString(out) || hiddenFolder(out, work):
 		return out, false, false // it didn't get as far as judging the config
 	}
 	return out, false, true
+}
+
+// hiddenFolder reports a refusal over a log folder that this user can't
+// look at. supervisord may, when it runs as somebody else.
+func hiddenFolder(out, work string) bool {
+	m := logDir.FindStringSubmatch(out)
+	if m == nil {
+		return false
+	}
+	dir := filepath.Dir(m[1])
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(work, dir)
+	}
+	_, err := os.Stat(dir)
+	return errors.Is(err, fs.ErrPermission)
+}
+
+// WhyUnchecked says, inside a sentence, why CheckConfig gave no verdict.
+func WhyUnchecked(out string) string {
+	switch {
+	case otherEnv.MatchString(out):
+		return "a config uses a value from supervisord’s own environment, %(ENV_…)s, which Visor can’t see"
+	case logDir.MatchString(out):
+		return "a config writes its log to a folder you can’t look into"
+	}
+	return "Visor can’t run supervisord’s own config check here"
 }
 
 // pythonOf is the Python that runs the supervisord file, from its first

@@ -89,6 +89,14 @@ type FixStep struct {
 	Text, Command string
 }
 
+// quoteUser quotes a user for a shell. "$USER" stands for whoever pastes it.
+func quoteUser(u string) string {
+	if u == "$USER" {
+		return u
+	}
+	return shellQuote(u)
+}
+
 // supervisorGroup is the group the setup fix gives the socket to.
 const supervisorGroup = "supervisor"
 
@@ -106,7 +114,7 @@ func GroupFix(s SocketFacts) RootFix {
 	}
 	restart := FixStep{Text: "Restart supervisord so the socket is made again with them.", Command: "sudo systemctl restart " + s.Service}
 	relogin := FixStep{Text: "Log out and back in (or restart), so your session has the new group. Then open Visor again."}
-	join := FixStep{Text: "Add yourself to that group.", Command: fmt.Sprintf("sudo usermod -aG %s %s", group, user)}
+	join := FixStep{Text: "Add yourself to that group.", Command: fmt.Sprintf("sudo usermod -aG %s %s", shellQuote(group), quoteUser(user))}
 	create := "Create the group and add yourself to it."
 	if s.Remote {
 		relogin.Text = "Then check again: each connection is a new SSH login, so it has the group."
@@ -117,7 +125,7 @@ func GroupFix(s SocketFacts) RootFix {
 	case group == "" || group == "root" || group == owner:
 		return RootFix{Variant: "setup", Group: supervisorGroup, Steps: []FixStep{
 			{Text: "In supervisord.conf, under [unix_http_server], let a group use the socket:", Command: "chmod=0770\nchown=" + owner + ":" + supervisorGroup},
-			{Text: create, Command: fmt.Sprintf("sudo groupadd -f %s && sudo usermod -aG %s %s", supervisorGroup, supervisorGroup, user)},
+			{Text: create, Command: fmt.Sprintf("sudo groupadd -f %s && sudo usermod -aG %s %s", supervisorGroup, supervisorGroup, quoteUser(user))},
 			restart,
 			relogin,
 		}}
@@ -176,9 +184,9 @@ func WritableFix(f FolderFacts) []FixStep {
 	q := shellQuote(f.Dir)
 	var steps []FixStep
 	if !f.Member {
-		steps = append(steps, FixStep{Text: "Create the " + group + " group if it isn't there, and add yourself to it.", Command: fmt.Sprintf("sudo groupadd -f %s && sudo usermod -aG %s %s", group, group, user)})
+		steps = append(steps, FixStep{Text: "Create the " + group + " group if it isn't there, and add yourself to it.", Command: fmt.Sprintf("sudo groupadd -f %s && sudo usermod -aG %s %s", shellQuote(group), shellQuote(group), quoteUser(user))})
 	}
-	steps = append(steps, FixStep{Text: "Let the group write the folder.", Command: "sudo chgrp " + group + " " + q + " && sudo chmod g+w " + q})
+	steps = append(steps, FixStep{Text: "Let the group write the folder.", Command: "sudo chgrp " + shellQuote(group) + " " + q + " && sudo chmod g+w " + q})
 	if !f.Active {
 		steps = append(steps, FixStep{Text: "Log out and back in (or restart), so your session has the group. Then open Visor again."})
 	}

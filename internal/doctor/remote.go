@@ -315,13 +315,13 @@ func RemoteWriteFix(user string, f RemoteFacts) []FixStep {
 	steps := []FixStep{{Text: "Turn on Use sudo in this server's settings, or let " + user + " write the folder through the " + group + " group:"}}
 	member := slices.Contains(f.Groups, group)
 	if !member {
-		steps = append(steps, FixStep{Text: "Add " + user + " to the group (it's created if it isn't there).", Command: fmt.Sprintf("sudo groupadd -f %s && sudo usermod -aG %s %s", group, group, user)})
+		steps = append(steps, FixStep{Text: "Add " + user + " to the group (it's created if it isn't there).", Command: fmt.Sprintf("sudo groupadd -f %s && sudo usermod -aG %s %s", shellQuote(group), shellQuote(group), quoteUser(user))})
 	}
 	text := "Let the group write the folder and the configs in it."
 	if !named {
 		text = "Let the group write the folder. Then do the same for the configs in it that " + user + " should change."
 	}
-	steps = append(steps, FixStep{Text: text, Command: "sudo chgrp -h " + group + " " + args + " && sudo chmod g+w " + args})
+	steps = append(steps, FixStep{Text: text, Command: "sudo chgrp -h " + shellQuote(group) + " " + args + " && sudo chmod g+w " + args})
 	if !member {
 		steps = append(steps, FixStep{Text: "Then reconnect to the server, so the new group applies."})
 	}
