@@ -23,6 +23,7 @@ What Visor doesn't do yet, or can't do, and what to do about it. Found something
 - **Stopping Homebrew's supervisord can leave programs running.** macOS gives it 5 seconds to stop and then ends it, also with `brew services stop` and `brew services restart`. A program that needs longer goes on alone, and runs twice once supervisord is back. Doctor lists these under **Still running from before**. To avoid it, stop the programs in Visor first.
 - **Some leftovers aren't found:** programs that change their own name (WorkerMan, for example) and commands with `%(ENV_…)s` in them.
 - **After supervisord was started with `sudo brew services`,** some of its Homebrew folders belong to root. The next `brew upgrade` may ask you to remove them.
+- **Doctor doesn't restart a supervisord whose configs it can't check:** when one uses `%(ENV_…)s`, only the administrator can read it, or it logs to a folder you can't look into. It says so, and leaves supervisord running.
 - **supervisord that asks for a username and password** and runs as root can't be taken over by Doctor. Visor never passes that password to the administrator's script.
 - **On a Mac, configs under `/etc` stay read-only.** Homebrew's are in a folder of yours.
 

@@ -44,6 +44,7 @@ Some fixes need an administrator of your computer. macOS or your Linux desktop a
   - Linux: install the `supervisor` package, start its service, change `supervisord.conf`, or change the config files you saved.
 - **Where:** a script changes files only where every folder on the way belongs to root and nobody else can write to it, and never through a link.
 - **AI tools** can't start a fix, and can't raise a password window by saving a config.
+- **Visor's own window** can start a fix: that's what its buttons do. A fix runs only exactly as it was shown, so a program that isn't Visor's window can't slip in another command. Still, read what Doctor says before you type a password, and close a password window you didn't ask for.
 - **A supervisord that stays root's runs its programs as root.** When you let yourself in to one, any program you run could use it to act as the administrator. Doctor says so, and on a Mac it recommends running supervisord as yourself.
 
 ### Remote servers
@@ -51,7 +52,7 @@ Some fixes need an administrator of your computer. macOS or your Linux desktop a
 - Visor connects only to the servers you add, over SSH, as the user you choose. It uses your keys, your SSH agent and `~/.ssh/config`.
 - **Host keys:** a new server's key fingerprint is shown for you to check before you trust it. Visor keeps trusted keys in its own list, reads `~/.ssh/known_hosts` but never changes it, and refuses a key that has changed.
 - **Nothing is installed on the server.** For the length of a connection, Visor runs a small Python helper there, through the SSH session, to read and write files.
-- **What the helper can do** on a server: pass on supervisord's socket, read and change files as the user it runs as, start supervisord's service, and create one folder. It runs no command that Visor sends: it picks the service itself, `supervisor` or `supervisord`.
+- **What the helper can do** on a server: pass on supervisord's socket, read and change files as the user it runs as, start supervisord's service, and create one folder. As root it creates that folder only where no other user can write on the way. It runs no command that Visor sends: it picks the service itself, `supervisor` or `supervisord`.
 - **sudo** runs on a server only when you turn on **Use sudo** for it. It's asked once per connection, and a refused password is never retried on its own, so it can't lock the account.
 - Config backups stay on your computer. **Read only** servers change nothing, and **Production** servers ask before anything disruptive.
 

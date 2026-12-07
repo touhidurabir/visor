@@ -18,7 +18,7 @@ Doctor no longer only shows the commands. It can do the fix, after you click it.
 
 ### Changed
 - Visor now edits `supervisord.conf` and asks for an administrator, but only when you click a fix that says so. AI tools can do neither.
-- Doctor checks your configs with supervisord's own parser before it starts or restarts supervisord.
+- Doctor checks your configs with supervisord's own parser before it starts or restarts supervisord, and never stops one when it can't tell whether it would start again.
 
 ### Fixed
 - Doctor's command for a config folder that isn't yours could change the owner of everything in `/etc` when the configs were beside `supervisord.conf`. It now names the config files, and shows no command where that isn't safe.
