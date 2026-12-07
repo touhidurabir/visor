@@ -74,4 +74,6 @@ func statFunction(goos string) string {
 // script is a shell built-in or one of the functions above.
 var allowed = map[string][]string{
 	"darwin": {"launchctl", "curl", "ps", "stat", "rm", "grep", "sleep"},
+	"linux": {"apt-get", "apt-cache", "systemctl", "supervisorctl", "ps", "stat", "rm", "grep", "sleep",
+		"base64", "cat", "chmod", "chown", "ln", "mktemp", "mv", "sed", "sha256sum"},
 }

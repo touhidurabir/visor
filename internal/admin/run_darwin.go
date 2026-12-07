@@ -71,3 +71,7 @@ func osaResult(out, errOut string, err error) (Result, error) {
 	}
 	return Result{Output: text}, ErrBrokenOff
 }
+
+// CanAsk reports whether configs can be saved as the administrator: only on
+// Linux. On a Mac Visor's root scripts write no files.
+func CanAsk() bool { return false }

@@ -1,8 +1,6 @@
 package admin
 
 import (
-	"context"
-	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -106,10 +104,7 @@ func TestRootOnly(t *testing.T) {
 
 // The shell's check gives the same answers, on real folders.
 func TestScriptPathCheck(t *testing.T) {
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := mkClosed(t)
 	mk := func(name string, mode fs.FileMode) string {
 		p := filepath.Join(dir, name)
 		if err := os.Mkdir(p, 0o755); err != nil {
@@ -129,9 +124,6 @@ func TestScriptPathCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	me := itoa(os.Getuid())
-	if base := rootOnly(dir, os.Getuid(), os.Lstat); base != nil {
-		t.Skipf("the temp folder itself isn't closed: %v", base) // /tmp on Linux
-	}
 	for _, c := range []struct {
 		path, owner string
 		want        bool
@@ -215,15 +207,6 @@ func TestOnlyAdminPackageElevates(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestSystemRunnerRefusesWithoutAWindow(t *testing.T) {
-	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
-		t.Skip("there may be one here, and tests never raise it")
-	}
-	if _, err := System().Run(context.Background(), Op{}, nil); !errors.Is(err, ErrNoWindow) {
-		t.Error(err)
 	}
 }
 

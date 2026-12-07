@@ -71,14 +71,24 @@ func launchd(t *testing.T, pid int) (bin, jobs, calls string) {
 	return bin, jobs, calls
 }
 
+// mkClosed is a folder nobody else can write to, all the way up. Linux's
+// /tmp isn't: there it is in the tester's home.
 func mkClosed(t *testing.T) string {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	if rootOnly(dir, os.Getuid(), os.Lstat) == nil {
+		return dir
+	}
+	home, _ := os.UserHomeDir()
+	if dir, err = os.MkdirTemp(home, ".visor-test-"); err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	if err := rootOnly(dir, os.Getuid(), os.Lstat); err != nil {
-		t.Skipf("the temp folder isn't closed to others: %v", err)
+		t.Skipf("no closed folder here: %v", err)
 	}
 	return dir
 }
