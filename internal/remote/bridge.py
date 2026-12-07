@@ -10,9 +10,11 @@
 #   S stat, G glob, P ping, W replace (json {path, data (base64), hash}),
 #   C create (json {path, data}), U delete (json {path, hash}),
 #   A check (json {path, what: write|remove|folder}), L user exists,
-#   M usage (json {pids}).
+#   M usage (json {pids}), Y start supervisord's service (json {conf}: the
+#   config a running one would have), K create one folder (its path).
 # To Visor: H hello (json), o opened, D data, X closed, r file, t tail,
-#   s stat (json), g glob (json list), p pong, w/c/u/a done, l (json bool),
+#   s stat (json), g glob (json list), p pong, w/c/u/a/k done, l (json bool),
+#   y service (json {unit, state, journal}; unit "" when systemd has none),
 #   m usage (json {hz, page, cores, mem, pids: {pid: [cpu ticks, rss pages, procs]}}),
 #   e error (json {errno, code, msg}; code ECHANGED: the file is no longer
 #   what Visor read).
@@ -26,8 +28,10 @@ import select
 import socket
 import stat
 import struct
+import subprocess
 import sys
 import tempfile
+import time
 
 MAX_READ = 32 << 20
 HEADER = struct.Struct(">cII")
@@ -353,6 +357,136 @@ def usage(pids):
     return out
 
 
+def running_with(conf):
+    # A supervisord with this config is alive, though its socket may be gone:
+    # a second one would run every program twice.
+    root = os.environ.get("VISOR_BRIDGE_PROC", "/proc")
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return False
+    for n in names:
+        if not n.isdigit():
+            continue
+        try:
+            with open(os.path.join(root, n, "cmdline"), "rb") as f:
+                args = f.read().decode("utf-8", "replace").split("\0")
+        except (IOError, OSError):
+            continue
+        if any(os.path.basename(a) == "supervisord" for a in args[:3]) and \
+                any(a == conf or a == "-c" + conf or a == "--configuration=" + conf for a in args):
+            return True
+    return False
+
+
+def tool(name):
+    d = os.environ.get("VISOR_BRIDGE_BIN")  # tests only
+    for d in [d] if d else ["/usr/bin", "/bin"]:
+        p = os.path.join(d, name)
+        if os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def start_service(conf):
+    # Yields a command to run or seconds to wait, gets (code, output) back,
+    # and ends by yielding the answer: main keeps serving meanwhile. Visor
+    # sends no command and no name: there are two, and systemd knows which.
+    systemctl, journalctl = tool("systemctl"), tool("journalctl")
+    out = {"unit": "", "state": "", "journal": []}
+    if running_with(conf):
+        out["state"] = "running"
+        yield out
+        return
+    if systemctl is None:
+        yield out
+        return
+    for unit in ("supervisor", "supervisord"):
+        code, _ = yield [systemctl, "cat", "--no-pager", unit]
+        if code == 0:
+            out["unit"] = unit
+            break
+    else:
+        yield out
+        return
+    code, said = yield [systemctl, "is-active", out["unit"]]
+    if code != 0:
+        code, said = yield [systemctl, "--no-ask-password", "start", out["unit"]]
+        if code != 0:
+            out["journal"] = said.splitlines()[-20:]
+        yield 2.0  # it may end straight after it started
+    _, said = yield [systemctl, "is-active", out["unit"]]
+    out["state"] = said.strip()[:40]
+    if journalctl is not None:
+        code, said = yield [journalctl, "-u", out["unit"], "-n", "20", "--no-pager", "-o", "cat"]
+        if code == 0:
+            out["journal"] += said.splitlines()[-20:]
+    out["journal"] = [l[:500] for l in out["journal"][-40:]]
+    yield out
+
+
+class Job(object):
+    """A start_service on its way, one command at a time, without a thread."""
+
+    def __init__(self, ident, conf):
+        self.ident = ident
+        self.steps = start_service(conf)
+        self.proc = None
+        self.out = None
+        self.until = 0
+        self.end = time.time() + 60
+        self.take(next(self.steps))
+
+    def take(self, what):
+        self.proc = None
+        if isinstance(what, dict):
+            send("y", self.ident, json.dumps(what))
+            self.steps = None
+        elif isinstance(what, float):
+            self.until = time.time() + what
+        else:
+            self.out = tempfile.TemporaryFile()
+            null = open(os.devnull, "rb")
+            try:
+                self.proc = subprocess.Popen(what, stdin=null, stdout=self.out, stderr=subprocess.STDOUT, close_fds=True)
+            finally:
+                null.close()
+
+    def tend(self):
+        # Returns False when it is done.
+        try:
+            if self.proc is None:
+                if time.time() >= self.until:
+                    self.take(self.steps.send(None))
+            elif self.proc.poll() is not None:
+                self.out.seek(0)
+                said = self.out.read(1 << 20).decode("utf-8", "replace")
+                self.out.close()
+                self.take(self.steps.send((self.proc.returncode, said)))
+            elif time.time() > self.end:
+                raise IOError(errno.ETIMEDOUT, "systemctl didn't finish within 60 seconds. It goes on on the server")
+        except Exception as e:
+            send_error(self.ident, e)
+            self.steps = None
+        return self.steps is not None
+
+
+def make_dir(path):
+    # One folder, where the one above it exists and no part is a symlink.
+    if not os.path.isabs(path) or os.path.normpath(path) != path or "\0" in path:
+        raise ValueError("not a plain path: " + path)
+    part = os.path.dirname(path)
+    while True:
+        st = os.lstat(part)
+        if not stat.S_ISDIR(st.st_mode):
+            raise ValueError(part + " is a link or not a folder")
+        if part == "/":
+            break
+        part = os.path.dirname(part)
+    os.mkdir(path, 0o755)  # refuses anything that is there
+    os.chmod(path, 0o755)  # whatever the umask is
+
+
 def hello():
     info = {"v": 1, "uid": os.getuid(), "user": user_name(os.getuid()),
             "python": sys.version.split()[0]}
@@ -366,11 +500,13 @@ def hello():
 def main():
     conns = {}
     socks = {}
+    jobs = []
     buf = b""
     hello()
     while True:
+        jobs = [j for j in jobs if j.tend()]
         try:
-            ready, _, _ = select.select([0] + list(conns.values()), [], [])
+            ready, _, _ = select.select([0] + list(conns.values()), [], [], 0.2 if jobs else None)
         except select.error as e:
             if e.args[0] == errno.EINTR:
                 continue
@@ -400,10 +536,10 @@ def main():
                 break
             payload = buf[HEADER.size:HEADER.size + n]
             buf = buf[HEADER.size + n:]
-            handle(kind, ident, payload, conns, socks)
+            handle(kind, ident, payload, conns, socks, jobs)
 
 
-def handle(kind, ident, payload, conns, socks):
+def handle(kind, ident, payload, conns, socks, jobs):
     try:
         if kind == b"O":
             s = open_conn(payload)
@@ -452,6 +588,13 @@ def handle(kind, ident, payload, conns, socks):
         elif kind == b"M":
             req = json.loads(text(payload))
             send("m", ident, json.dumps(usage([int(p) for p in req.get("pids") or []])))
+        elif kind == b"Y":
+            job = Job(ident, json.loads(text(payload))["conf"])
+            if job.steps is not None:
+                jobs.append(job)
+        elif kind == b"K":
+            make_dir(text(payload))
+            send("k", ident)
         elif kind == b"L":
             send("l", ident, json.dumps(user_exists(text(payload).strip())))
         else:
