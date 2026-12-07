@@ -32,6 +32,7 @@ func quietHost() fixHost {
 		devTools:  func() bool { return true },
 		loaded:    func(context.Context) bool { return false },
 		procs:     func(context.Context) ([]procs.Proc, error) { return nil, nil },
+		renames:   fix.RenamesClosed,
 		check:     func(context.Context, string, string, string, ...string) (string, bool, bool) { return "", true, true },
 		systemJob: func(context.Context, int) (string, bool) { return "", true },
 		userJob:   func(context.Context, int) (string, bool) { return "", true },

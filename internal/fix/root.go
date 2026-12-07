@@ -555,6 +555,18 @@ func (s restartSelf) run(ctx context.Context, _ *runner) error {
 // ownFolder copies a folder beside itself, all of it or nothing.
 type ownFolder struct{ Dir string }
 
+// RenamesClosed reports whether this system lets a user rename a folder they
+// can't write to, in a folder that is theirs. macOS 15 was seen to refuse.
+func RenamesClosed() bool {
+	tmp, err := os.MkdirTemp("", "visor-rename-")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	from := filepath.Join(tmp, "a")
+	return os.Mkdir(from, 0o555) == nil && os.Rename(from, filepath.Join(tmp, "b")) == nil
+}
+
 func copyName(dir string) string { return dir + ".visor-copy" }
 
 func (o ownFolder) run(_ context.Context, r *runner) error {

@@ -338,6 +338,9 @@ func TestUndoConf(t *testing.T) {
 }
 
 func TestOwnFolder(t *testing.T) {
+	if !RenamesClosed() {
+		t.Skip("this system doesn't rename such a folder, and Doctor doesn't offer it")
+	}
 	parent := t.TempDir()
 	dir := filepath.Join(parent, "supervisor.d")
 	if err := os.MkdirAll(dir+"/sub", 0o755); err != nil {

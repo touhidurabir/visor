@@ -180,6 +180,14 @@ func TestOwnFolderPlan(t *testing.T) {
 		t.Fatalf("root's supervisord would run what this user puts there: %+v", v.Fixes)
 	}
 	d.fixes.procs = procs.List
+	renames := d.fixes.renames
+	d.fixes.renames = func() bool { return false }
+	if v := d.Run(); len(v.Fixes) != 0 || v.FolderCommand == "" {
+		t.Fatalf("offered where the folder can't be renamed: %+v, %q", v.Fixes, v.FolderCommand)
+	}
+	if d.fixes.renames = renames; !renames() {
+		return
+	}
 	v, err := d.Fix("own-folder", onlyFix(t, d.Run()).Key)
 	if err != nil || v.Situation != string(doctor.Ready) {
 		t.Fatalf("%v %+v %+v", err, v, v.Failure)

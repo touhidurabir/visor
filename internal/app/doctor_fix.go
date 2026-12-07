@@ -58,6 +58,7 @@ type fixHost struct {
 	unitKnown func(ctx context.Context, unit string) bool
 	journal   func(ctx context.Context, unit string, since time.Time) string
 	rootOnly  func(path string) error
+	renames   func() bool // a folder this user can't write to can be renamed
 	canAsk    func() bool
 }
 
@@ -76,7 +77,7 @@ func realFixHost() fixHost {
 		},
 		devTools: fix.DevTools, installDevTools: fix.InstallDevTools, loaded: fix.Loaded,
 		procs: procs.List, check: fix.CheckConfig, systemJob: fix.SystemJob, userJob: fix.UserJob, admin: admin.System(),
-		unitKnown: fix.UnitKnown, journal: fix.Journal, rootOnly: admin.RootOnly,
+		unitKnown: fix.UnitKnown, journal: fix.Journal, rootOnly: admin.RootOnly, renames: fix.RenamesClosed,
 		canAsk: admin.CanAsk,
 	}
 	return testFixHost(h)
@@ -429,7 +430,7 @@ func (s *DoctorService) ownFolderPlan(c checked, home string) []fix.Plan {
 	dir := c.report.IncludeDir
 	fi, err := os.Lstat(dir)
 	if err != nil || !fi.IsDir() || !platform.DirWritable(filepath.Dir(dir)) || !doctor.SafeFolder(dir, c.d.ConfigPath, home) ||
-		len(c.alive) != 1 || c.alive[0].UID != os.Getuid() || c.alive[0].Guess {
+		len(c.alive) != 1 || c.alive[0].UID != os.Getuid() || c.alive[0].Guess || !s.fixes.renames() {
 		return nil
 	}
 	return []fix.Plan{fix.PlanOwnFolder(dir, len(c.inv.Files))}
