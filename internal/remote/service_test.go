@@ -27,7 +27,7 @@ is-active) if [ -f ` + dir + `/active ]; then echo active; exit 0; fi; if [ -f `
 --no-ask-password) ` + start + ` ;;
 esac
 `
-	for name, body := range map[string]string{"systemctl": script, "journalctl": "#!/bin/sh\ni=0; while [ $i -lt 30 ]; do i=$((i+1)); echo \"line $i\"; done\n"} {
+	for name, body := range map[string]string{"systemctl": script, "journalctl": "#!/bin/sh\necho \"journal $*\" >> " + dir + "/calls\ni=0; while [ $i -lt 30 ]; do i=$((i+1)); echo \"line $i\"; done\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -91,8 +91,11 @@ func TestStartUnitNeverASecond(t *testing.T) {
 }
 
 func TestStartUnitThatFails(t *testing.T) {
-	b, _ := services(t, "supervisor", "touch $(dirname $0)/failed; echo 'Job for supervisor.service failed'; exit 1")
+	b, dir := services(t, "supervisor", "touch $(dirname $0)/failed; echo 'Job for supervisor.service failed'; exit 1")
 	s, err := b.StartUnit(context.Background(), etcConf)
+	if !strings.Contains(calls(dir), "journal -u supervisor --since @") {
+		t.Errorf("an earlier run's lines are in it too:\n%s", calls(dir))
+	}
 	if err != nil || s.State != "failed" || len(s.Journal) != 21 || s.Journal[0] != "Job for supervisor.service failed" || s.Journal[20] != "line 30" {
 		t.Errorf("%v %+v", err, s)
 	}

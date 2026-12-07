@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/touhidurabir/visor/internal/admin"
 	"github.com/touhidurabir/visor/internal/apply"
@@ -169,5 +170,5 @@ func TestJournalAndUnitOfNothing(t *testing.T) {
 	if os.Getenv("CI") == "" && UnitKnown(context.Background(), "visor-has-no-such-unit") {
 		t.Error("a unit nobody has")
 	}
-	_ = Journal(context.Background(), "visor-has-no-such-unit") // never panics, with or without systemd
+	_ = Journal(context.Background(), "visor-has-no-such-unit", time.Now()) // never panics, with or without systemd
 }

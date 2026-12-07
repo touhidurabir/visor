@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/touhidurabir/visor/internal/admin"
 	"github.com/touhidurabir/visor/internal/doctor"
@@ -33,7 +34,7 @@ func testFixHost(h fixHost) fixHost {
 	// On Linux, VISOR_TEST_PREFIX is the folder that stands for the system.
 	system := os.Getenv("VISOR_TEST_PREFIX")
 	h.unitKnown = func(context.Context, string) bool { return system != "" }
-	h.journal = func(context.Context, string) string { return "" }
+	h.journal = func(context.Context, string, time.Time) string { return "" }
 	h.canAsk = func() bool { return system != "" && os.Getenv("VISOR_TEST_ADMIN") != "none" }
 	h.rootOnly = func(path string) error {
 		if system != "" && strings.HasPrefix(path, system) {

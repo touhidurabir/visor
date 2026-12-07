@@ -409,6 +409,8 @@ def start_service(conf):
     else:
         yield out
         return
+    # Only what it says from here on: an earlier run's error isn't this one's.
+    since = "@%d" % (time.time() - 1)
     code, said = yield [systemctl, "is-active", out["unit"]]
     if code != 0:
         code, said = yield [systemctl, "--no-ask-password", "start", out["unit"]]
@@ -418,7 +420,7 @@ def start_service(conf):
     _, said = yield [systemctl, "is-active", out["unit"]]
     out["state"] = said.strip()[:40]
     if journalctl is not None:
-        code, said = yield [journalctl, "-u", out["unit"], "-n", "20", "--no-pager", "-o", "cat"]
+        code, said = yield [journalctl, "-u", out["unit"], "--since", since, "-n", "20", "--no-pager", "-o", "cat"]
         if code == 0:
             out["journal"] += said.splitlines()[-20:]
     out["journal"] = [l[:500] for l in out["journal"][-40:]]

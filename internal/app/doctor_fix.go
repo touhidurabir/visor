@@ -51,10 +51,10 @@ type fixHost struct {
 	systemJob       func(ctx context.Context, pid int) string // the launchd job of the whole Mac that runs pid
 	admin           admin.Runner
 	root            int // root's user number: 0, or the tester's in tests
-	// Linux: whether systemd has a service, what it said lately, whether a
+	// Linux: whether systemd has a service, what it said since a fix began, whether a
 	// path is root's alone, and whether there is a pkexec to ask with.
 	unitKnown func(ctx context.Context, unit string) bool
-	journal   func(ctx context.Context, unit string) string
+	journal   func(ctx context.Context, unit string, since time.Time) string
 	rootOnly  func(path string) error
 	canAsk    func() bool
 }
@@ -497,6 +497,7 @@ func (s *DoctorService) Fix(id, key string) (DoctorView, error) {
 	run.plan, run.states = &plan, make([]string, len(plan.Steps))
 	run.mu.Unlock()
 
+	began := time.Now()
 	mark := doctor.LogSize(before.d.LogFile) // the explanation shows only what this fix writes
 	done := func() {}
 	env := fix.Env{Path: platform.LoginPATH(), Admin: s.fixes.admin, Backups: s.rt.backups(), Check: s.fixes.check}
@@ -527,7 +528,7 @@ func (s *DoctorService) Fix(id, key string) (DoctorView, error) {
 		v.Note = s.note(plan, after)
 		return v, nil
 	}
-	e := fix.Explain(s.failure(plan, res, before, after, mark))
+	e := fix.Explain(s.failure(plan, res, before, after, mark, began))
 	after.view.Failure = &e
 	return after.view, nil
 }
@@ -592,7 +593,7 @@ func (s *DoctorService) note(p fix.Plan, c checked) string {
 }
 
 // failure gathers what can explain why plan didn't work.
-func (s *DoctorService) failure(plan fix.Plan, res fix.Result, before, after checked, mark int64) fix.Failure {
+func (s *DoctorService) failure(plan fix.Plan, res fix.Result, before, after checked, mark int64, began time.Time) fix.Failure {
 	f := fix.Failure{Fix: plan.ID, Step: res.Step, Err: res.Err, Output: res.Output, Undone: res.Undone, NotUndone: res.NotUndone, Commands: plan.Commands,
 		Facts: fix.Facts{Config: after.d.ConfigPath, Others: after.alive, BrewOwner: brewOwner(s.fixes.brew().Prefix)}}
 	logFile := after.d.LogFile
@@ -602,7 +603,7 @@ func (s *DoctorService) failure(plan fix.Plan, res fix.Result, before, after che
 	f.Log = doctor.LogSince(logFile, mark, 20)
 	f.ConfigCheck = s.configMistake(context.Background(), after)
 	if after.view.Linux != nil && after.view.Linux.SystemService {
-		f.Journal = s.fixes.journal(context.Background(), after.view.Linux.Service)
+		f.Journal = s.fixes.journal(context.Background(), after.view.Linux.Service, began)
 	}
 	var st unix.Statfs_t
 	if unix.Statfs(filepath.Dir(s.confPath(after)), &st) == nil {

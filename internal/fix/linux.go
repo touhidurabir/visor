@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -178,12 +179,12 @@ func UnitKnown(ctx context.Context, unit string) bool {
 	return exec.CommandContext(ctx, "systemctl", "cat", "--no-pager", unit).Run() == nil
 }
 
-// Journal is what the service said lately, "" when this user may not read
+// Journal is what the service said since a moment, "" when this user may not read
 // it. An administrator of the computer usually may.
-func Journal(ctx context.Context, unit string) string {
+func Journal(ctx context.Context, unit string, since time.Time) string {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "journalctl", "-u", unit, "-n", "20", "--no-pager", "-o", "cat").Output()
+	out, err := exec.CommandContext(ctx, "journalctl", "-u", unit, "--since", "@"+strconv.FormatInt(since.Unix()-1, 10), "-n", "20", "--no-pager", "-o", "cat").Output()
 	if err != nil || strings.HasPrefix(string(out), "-- No entries") {
 		return ""
 	}

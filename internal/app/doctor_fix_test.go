@@ -33,7 +33,7 @@ func quietHost() fixHost {
 		procs:     func(context.Context) ([]procs.Proc, error) { return nil, nil },
 		check:     func(context.Context, string, string) (string, bool, bool) { return "", true, true },
 		unitKnown: func(context.Context, string) bool { return false },
-		journal:   func(context.Context, string) string { return "" },
+		journal:   func(context.Context, string, time.Time) string { return "" },
 		rootOnly:  func(string) error { return nil },
 		canAsk:    func() bool { return false },
 	}
