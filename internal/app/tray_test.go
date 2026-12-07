@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/touhidurabir/visor/internal/monitor"
@@ -157,5 +158,27 @@ func TestBadgeCountFollowsTheSetting(t *testing.T) {
 	}
 	if got := badgeCount(-1, false); got != 0 {
 		t.Errorf("negative = %d", got)
+	}
+}
+
+func TestConnectServer(t *testing.T) {
+	id := settings.NewServerID()
+	for _, tc := range []struct {
+		name, id, shown, emitted string
+		server                   bool
+	}{
+		{name: "the app shows Remote servers, which connects", id: id, shown: "#/servers?connect=" + id},
+		// The server build has no window: the open pages go there themselves.
+		{name: "the server build", id: id, server: true, emitted: "/servers?connect=" + id},
+		// The id goes into the window's address: anything else is left out.
+		{name: "not an id", id: `x"); alert(1)//`, shown: "#/servers"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var shown, emitted []string
+			connectServer(tc.id, tc.server, func(r string) { shown = append(shown, r) }, func(n string) { emitted = append(emitted, n) })
+			if strings.Join(shown, "|") != tc.shown || strings.Join(emitted, "|") != tc.emitted {
+				t.Errorf("shown %q, emitted %q; want %q, %q", shown, emitted, tc.shown, tc.emitted)
+			}
+		})
 	}
 }

@@ -142,7 +142,7 @@ func (s *SettingsService) Save(in settings.Settings) (SettingsView, error) {
 	in.ConfigPath, in.Username, in.RetentionDays = cur.ConfigPath, cur.Username, cur.RetentionDays
 	in.Appearance = cur.Appearance
 	in.Onboarded, in.RemoteOnly = cur.Onboarded, cur.RemoteOnly // never the Settings page's
-	in.MCP = cur.MCP             // only the MCP page changes it (updateMCP)
+	in.MCP = cur.MCP                                            // only the MCP page changes it (updateMCP)
 	return s.saveAndTell(in)
 }
 

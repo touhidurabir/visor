@@ -318,3 +318,53 @@ func TestStartPrunesUnsavedServersHistory(t *testing.T) {
 		t.Fatalf("unsaved server's history stayed: %v", err)
 	}
 }
+
+// savedServers is a RemoteService over two saved servers, a keychain that
+// counts its reads, and the events its hub sends.
+func savedServers(t *testing.T) (*RemoteService, *countingKeychain, *recorder, []settings.Server) {
+	t.Helper()
+	state := t.TempDir()
+	list := []settings.Server{
+		settings.Server{ID: settings.NewServerID(), Name: "web-1", Host: "web.example.com", User: "deploy"}.Normalize(),
+		settings.Server{ID: settings.NewServerID(), Name: "analytics", Host: "stats.example.com", User: "ops"}.Normalize(),
+	}
+	if err := settings.SaveServers(state, list); err != nil {
+		t.Fatal(err)
+	}
+	k, rec := &countingKeychain{}, &recorder{}
+	hk := remote.HostKeys{VisorFile: filepath.Join(state, "known_hosts")}
+	local := NewRuntime(RuntimeOptions{ConfigPath: "/nonexistent/supervisord.conf", StateDir: state})
+	hub := NewHub(local, HubOptions{StateDir: state, Keychain: k, HostKeys: hk, Emit: rec.emit})
+	return NewRemoteService(hub, state, k, hk, settings.Defaults), k, rec, list
+}
+
+func TestSavedReadsNoSecrets(t *testing.T) {
+	svc, k, _, _ := savedServers(t)
+	got, err := svc.Saved()
+	if err != nil || len(got) != 2 || got[0].Name != "analytics" || got[1].Name != "web-1" {
+		t.Fatalf("Saved() = %+v, %v; want both, by name", got, err)
+	}
+	if n := k.reads(); n != 0 {
+		t.Errorf("the Keychain was read %d times", n)
+	}
+}
+
+// The popover lists saved servers, so it hears about every change to them,
+// not only to open ones.
+func TestSavingAServerTellsTheWindows(t *testing.T) {
+	svc, _, rec, list := savedServers(t)
+	in := ServerInput{Server: list[0], Password: SecretInput{Keep: true}, KeyPassphrase: SecretInput{Keep: true}, SudoPassword: SecretInput{Keep: true}}
+	in.Server.Name = "web-2"
+	if _, err := svc.Save(in); err != nil {
+		t.Fatal(err)
+	}
+	if n := rec.count(EventTabs); n != 1 {
+		t.Errorf("after Save: %d tab events, want 1", n)
+	}
+	if err := svc.Delete(list[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := rec.count(EventTabs); n != 2 {
+		t.Errorf("after Delete: %d tab events, want 2", n)
+	}
+}

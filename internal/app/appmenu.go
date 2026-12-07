@@ -53,7 +53,8 @@ func appMenuSpec() []menuSection {
 			role(application.Quit),
 		}},
 		{"File", []menuItem{
-			{Label: "New Config…", Accel: "CmdOrCtrl+N", Action: "route:" + routeNew}, sep,
+			{Label: "New Config…", Accel: "CmdOrCtrl+N", Action: "route:" + routeNew},
+			{Label: "Connect to a Server…", Action: "route:" + RouteServers}, sep,
 			// Closes a server's tab, or the window on this computer's tab
 			// (the page decides: it knows which tab is on screen).
 			{Label: "Close", Accel: "CmdOrCtrl+W", Action: "menu:close"},

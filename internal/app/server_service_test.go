@@ -51,6 +51,19 @@ func (r *recorder) overviews() []OverviewView {
 	return out
 }
 
+// count is how many events called name were sent.
+func (r *recorder) count(name string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, e := range r.events {
+		if e.name == name {
+			n++
+		}
+	}
+	return n
+}
+
 func (r *recorder) issuesOpened() []IssueView {
 	r.mu.Lock()
 	defer r.mu.Unlock()

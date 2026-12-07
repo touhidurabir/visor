@@ -107,6 +107,14 @@ export function Save($in: $models.ServerInput): $CancellablePromise<settings$0.S
 }
 
 /**
+ * Saved returns the saved servers by name, from servers.json alone: no
+ * secrets are looked up (the popover and Doctor list them).
+ */
+export function Saved(): $CancellablePromise<settings$0.Server[] | null> {
+    return $Call.ByID(1589492478);
+}
+
+/**
  * SetMutes saves which activity kinds don't notify for a server.
  */
 export function SetMutes(id: string, m: settings$0.ActivityMutes): $CancellablePromise<void> {

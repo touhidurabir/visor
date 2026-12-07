@@ -37,6 +37,15 @@ describe('menu bar choices', () => {
     expect(takePendingMenu('reload')).toBe(false)
   })
 
+  it('goes to Remote servers to connect (the popover, in the server build), and nowhere else by path', () => {
+    send('/servers?connect=abc')
+    expect(push).toHaveBeenCalledWith('/servers?connect=abc')
+    push.mockReset()
+    send('/settings')
+    send('/serversx')
+    expect(push).not.toHaveBeenCalled()
+  })
+
   it('carries out a choice made from the keyboard the same way (Linux has no menu bar)', () => {
     const find = vi.fn()
     const off = onMenu('find', find)

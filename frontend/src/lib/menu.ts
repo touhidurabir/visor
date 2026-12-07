@@ -32,7 +32,8 @@ export function followMenu(router: Router) {
 export function runMenu(name: string) {
   const run = handlers.get(name)
   if (run) return run()
-  const route = toRoute.get(name)
+  // ShellService.ConnectServer, in the server build: its own path and no other.
+  const route = name.startsWith('/servers?connect=') ? name : toRoute.get(name)
   if (route) return void current?.push(route)
   if (toDashboard.has(name)) {
     pending = name
