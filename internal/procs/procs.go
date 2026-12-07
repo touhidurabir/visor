@@ -88,8 +88,11 @@ func StartTime(ctx context.Context, pid int) (string, error) {
 type Supervisord struct {
 	Proc
 	Config string
-	bin    string // the supervisord file it was started from
-	args   string // what follows it
+	// Guess: only the file name of its config says that it is ours. That is
+	// enough to start no second one, and never enough to stop it.
+	Guess bool
+	bin   string // the supervisord file it was started from
+	args  string // what follows it
 }
 
 // Supervisords are the supervisords among ps: the program itself, or Python
@@ -97,6 +100,9 @@ type Supervisord struct {
 func Supervisords(ps []Proc) []Supervisord {
 	var out []Supervisord
 	for _, p := range ps {
+		if !strings.Contains(p.Command, "supervisord") {
+			continue // and no file its user named is looked up
+		}
 		bin, args := program(p.Command)
 		if strings.HasPrefix(strings.ToLower(filepath.Base(bin)), "python") {
 			for strings.HasPrefix(args, "-") {
@@ -124,6 +130,11 @@ func cutWord(s string) (word, rest string) {
 	return word, strings.TrimLeft(rest, " ")
 }
 
+var isFile = func(path string) bool { // a variable for the tests
+	fi, err := os.Stat(path)
+	return err == nil && fi.Mode().IsRegular()
+}
+
 // program cuts the program off a command line. ps joins the arguments with
 // spaces, so a path with a space in it is the shortest one that is a file.
 func program(command string) (path, args string) {
@@ -135,7 +146,7 @@ func program(command string) (path, args string) {
 			} else {
 				i += n
 			}
-			if fi, err := os.Stat(command[:i]); err == nil && fi.Mode().IsRegular() {
+			if isFile(command[:i]) {
 				return command[:i], strings.TrimLeft(command[i:], " ")
 			}
 			i++
@@ -180,20 +191,24 @@ func names(args, conf string) bool {
 // them. cwd says which folder a process works in ("" when that is hidden:
 // another user's). Where a relative path can't be followed, because the
 // folder is hidden or the process has left it since, a config with the same
-// name counts: starting a second supervisord is worse than asking about one
-// too many.
+// name is a Guess: starting a second supervisord is worse than asking about
+// one too many.
 func Using(ps []Proc, conf string, cwd func(pid int) string) []Supervisord {
 	resolved := real(conf)
 	var out []Supervisord
 	for _, s := range Supervisords(ps) {
-		if names(s.args, conf) || names(s.args, resolved) || uses(s, resolved, cwd) {
+		ours := names(s.args, conf) || names(s.args, resolved)
+		if !ours {
+			ours, s.Guess = uses(s, resolved, cwd)
+		}
+		if ours {
 			out = append(out, s)
 		}
 	}
 	return out
 }
 
-func uses(s Supervisord, conf string, cwd func(pid int) string) bool {
+func uses(s Supervisord, conf string, cwd func(pid int) string) (ours, guess bool) {
 	paths := []string{s.Config}
 	if s.Config == "" {
 		// Where supervisord looks by itself, in its order.
@@ -209,19 +224,19 @@ func uses(s Supervisord, conf string, cwd func(pid int) string) bool {
 			_, err := os.Stat(full)
 			if sameName := filepath.Base(p) == filepath.Base(conf); dir == "" || err != nil && s.Config != "" {
 				if sameName {
-					return true
+					return true, true
 				}
 				continue
 			}
 		}
 		if real(full) == conf {
-			return true
+			return true, false
 		}
 		if _, err := os.Stat(full); err == nil {
-			return false // it uses this one, and that isn't ours
+			return false, false // it uses this one, and that isn't ours
 		}
 	}
-	return false
+	return false, false
 }
 
 func real(p string) string {

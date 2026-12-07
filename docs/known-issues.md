@@ -24,6 +24,7 @@ What Visor doesn't do yet, or can't do, and what to do about it. Found something
 - **Some leftovers aren't found:** programs that change their own name (WorkerMan, for example) and commands with `%(ENV_…)s` in them.
 - **After supervisord was started with `sudo brew services`,** some of its Homebrew folders belong to root. The next `brew upgrade` may ask you to remove them.
 - **Doctor doesn't restart a supervisord whose configs it can't check:** when one uses `%(ENV_…)s`, only the administrator can read it, or it logs to a folder you can't look into. It says so, and leaves supervisord running.
+- **Doctor starts nothing beside a supervisord that may be the same one:** when one was started with a bare `supervisord -c supervisord.conf` and has left that folder, Visor can't tell whose it is. It stops nothing then, and shows the command to start yours.
 - **supervisord that asks for a username and password** and runs as root can't be taken over by Doctor. Visor never passes that password to the administrator's script.
 - **On a Mac, configs under `/etc` stay read-only.** Homebrew's are in a folder of yours.
 

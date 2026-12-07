@@ -375,3 +375,25 @@ func TestStartUnitOnlyWithRootsConfig(t *testing.T) {
 		t.Error("systemctl was called")
 	}
 }
+
+// An old conf.d is still there, so the package has started its programs by
+// the time the config changes: supervisord reloads, and systemctl restart
+// doesn't end it.
+func TestSetupReloadsOneThatRuns(t *testing.T) {
+	conf, bin := service(t, "[program:ok]\ncommand=sleep 600\n")
+	if out, err := exec.Command("supervisord", "-c", conf).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	time.Sleep(2 * time.Second)
+	apt(t, bin, "exit 0", "exit 0")
+	o, err := setupIn(platform.FamilyDebian, itoa(os.Getuid()), os.Getuid(), conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := framed(t, o, bin); r.Code != 0 {
+		t.Errorf("%+v", r)
+	}
+	if b, _ := os.ReadFile(bin + "/calls"); strings.Contains(string(b), "restart") {
+		t.Errorf("calls: %s", b)
+	}
+}

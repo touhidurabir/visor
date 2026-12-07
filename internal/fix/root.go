@@ -38,9 +38,10 @@ type RootFacts struct {
 	Label   string // the launchd job that runs it, "" when none does
 	// LabelUnknown: launchd couldn't be asked, so it may have a job.
 	LabelUnknown bool
-	Check        string // what supervisord's parser says is wrong
-	Unchecked    string // why the parser couldn't be asked, "" when it was
-	Work         string // the folder the person's own supervisord would run in
+	Check        string   // what supervisord's parser says is wrong
+	Unchecked    string   // why the parser couldn't be asked, "" when it was
+	Work         string   // the folder the person's own supervisord would run in
+	Env          []string // the environment the check gets
 
 	// Root is whose supervisord it is: 0, or the tester's in tests.
 	Root int
@@ -79,6 +80,8 @@ func (f RootFacts) target() (admin.Target, Refusal) {
 	switch {
 	case len(f.Alive) == 0:
 		return admin.Target{}, "Visor can’t find the process of the supervisord that has this socket."
+	case slices.ContainsFunc(f.Alive, func(s procs.Supervisord) bool { return s.Guess }):
+		return admin.Target{}, "A supervisord was started with the bare name of its config, so Visor can’t tell whether it is this one."
 	case len(f.Alive) > 1:
 		return admin.Target{}, "More than one supervisord runs with this config. Stop the one you don’t need first."
 	case f.Alive[0].UID != f.Root:
@@ -293,7 +296,7 @@ func PlanOpenSocket(f RootFacts) (Plan, Refusal) {
 	if w := slowPrograms(f.Inv); w != "" {
 		p.Warnings = append(p.Warnings, w)
 	}
-	p.add(Step{Title: "Check the change", Detail: "With supervisord’s own config check"}, checkChange{Supervisord: f.Supervisord, Conf: conf, Next: string(next), Work: f.Work})
+	p.add(Step{Title: "Check the change", Detail: "With supervisord’s own config check"}, checkChange{Supervisord: f.Supervisord, Conf: conf, Next: string(next), Work: f.Work, Env: f.Env})
 	p.add(Step{Title: "Save it", Detail: "The file as it is now is kept, and put back if supervisord doesn’t start with the change"},
 		writeConf{Conf: conf, Before: string(f.Content), After: string(next)})
 	p.add(Step{Title: "Restart supervisord", Detail: restart, Admin: true}, asAdmin{Op: op})
@@ -325,11 +328,11 @@ func addedLine(before, next []byte) string {
 // PlanUndoConf puts supervisord.conf back as it was before OpenSocket.
 // Visor is let in by now, so it asks supervisord to restart itself, without
 // a password. Afterwards the socket is root's again.
-func PlanUndoConf(conf, before, after string, t supervisor.Transport, supervisord, work string) Plan {
+func PlanUndoConf(conf, before, after string, t supervisor.Transport, supervisord, work string, env ...string) Plan {
 	p := Plan{ID: UndoConf, Title: "Put supervisord.conf back", Button: "Put it back",
 		Meta: "No password needed. Visor can’t reach supervisord afterwards.", Warnings: []string{"Your programs restart."},
 		File: conf, Before: after, After: before}
-	p.add(Step{Title: "Check the old file", Detail: "With supervisord’s own config check"}, checkChange{Supervisord: supervisord, Conf: conf, Next: before, Work: work})
+	p.add(Step{Title: "Check the old file", Detail: "With supervisord’s own config check"}, checkChange{Supervisord: supervisord, Conf: conf, Next: before, Work: work, Env: env})
 	p.add(Step{Title: "Put the old file back"}, writeConf{Conf: conf, Before: after, After: before})
 	p.add(Step{Title: "Restart supervisord"}, restartSelf{URL: t.URL(), transport: t})
 	p.Commands = "# take the chown= line out of " + oneLine(conf) + " again\nsupervisorctl -c " + shellQuote(conf) + " reload"
@@ -476,7 +479,7 @@ func (a asideNow) run(ctx context.Context, r *runner) error {
 	if err != nil {
 		return err
 	}
-	inv, err := config.LoadInventory(d)
+	inv, err := config.LoadAll(d)
 	if err != nil {
 		return err
 	}
@@ -489,7 +492,10 @@ var ErrConfigRefused = errors.New("supervisord refuses the changed config")
 // checkChange asks supervisord's parser about the changed file before the
 // person types a password. The copy lies beside the real one, so paths that
 // depend on its folder mean the same.
-type checkChange struct{ Supervisord, Conf, Next, Work string }
+type checkChange struct {
+	Supervisord, Conf, Next, Work string
+	Env                           []string
+}
 
 func (c checkChange) run(ctx context.Context, r *runner) error {
 	if r.Check == nil || c.Supervisord == "" {
@@ -504,7 +510,7 @@ func (c checkChange) run(ctx context.Context, r *runner) error {
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	if out, ok, ran := r.Check(ctx, c.Supervisord, f.Name(), c.Work); !ran || !ok {
+	if out, ok, ran := r.Check(ctx, c.Supervisord, f.Name(), c.Work, c.Env...); !ran || !ok {
 		_, _ = fmt.Fprintln(r.out, strings.ReplaceAll(out, f.Name(), c.Conf))
 		return ErrConfigRefused
 	}

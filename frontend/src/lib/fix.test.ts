@@ -91,6 +91,16 @@ describe('useFix', () => {
     expect(go.Run).toHaveBeenCalled()
   })
 
+  it('a fix that ends while a window picks it up doesn’t stay on screen', async () => {
+    go.Running.mockResolvedValueOnce({ Plan: plan('setup'), States: ['run'], Output: '' })
+    go.Run.mockResolvedValue(view({ Situation: 'ready' }))
+    const seen: DoctorView[] = []
+    const f = useFix((v) => seen.push(v))
+    await f.resume()
+    expect(f.running.value).toBeNull()
+    expect(seen.at(-1)?.Situation).toBe('ready')
+  })
+
   it('says so when another window is busy and has nothing to show yet', async () => {
     go.Fix.mockRejectedValue(new Error('Visor is already working on this'))
     const f = useFix(() => {})

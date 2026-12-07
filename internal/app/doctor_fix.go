@@ -47,7 +47,7 @@ type fixHost struct {
 	installDevTools func() error
 	loaded          func(context.Context) bool
 	procs           func(context.Context) ([]procs.Proc, error)
-	check           func(ctx context.Context, supervisord, conf, work string) (out string, ok, ran bool)
+	check           func(ctx context.Context, supervisord, conf, work string, env ...string) (out string, ok, ran bool)
 	// systemJob and userJob are the launchd job that runs pid, for the whole
 	// Mac or for this user. ok is false when launchd couldn't be asked.
 	systemJob, userJob func(ctx context.Context, pid int) (label string, ok bool)
@@ -246,7 +246,12 @@ func (s *DoctorService) addProcesses(c *checked) {
 		return
 	}
 	c.alive = procs.Using(ps, conf, procs.Cwd)
-	c.left = procs.LeftRunning(ps, procs.Programs(c.inv), procs.Cwd)
+	if b, err := os.ReadFile(c.d.PidFile); err == nil {
+		for i, a := range c.alive {
+			c.alive[i].Guess = a.Guess && strings.TrimSpace(string(b)) != strconv.Itoa(a.PID) // its own pid file names it
+		}
+	}
+	c.left = procs.LeftRunning(ps, procs.Programs(c.all), procs.Cwd)
 	for _, l := range c.left {
 		c.view.Left = append(c.view.Left, LeftView{Program: l.Program, PID: l.PID, Command: l.Command, Mine: l.Mine, Owner: fix.UserName(l.UID)})
 	}
@@ -254,12 +259,14 @@ func (s *DoctorService) addProcesses(c *checked) {
 	if others := slices.DeleteFunc(slices.Clone(c.left), func(l procs.Left) bool { return l.Mine }); len(others) > 0 {
 		c.view.LeftCommand = killCommand(others, func(l procs.Left) (int, bool) { return l.PID, l.Mine })
 	}
-	if len(c.alive) > 1 {
-		for _, a := range c.alive {
+	if sure := slices.DeleteFunc(slices.Clone(c.alive), guessed); len(sure) > 1 {
+		for _, a := range sure {
 			c.view.Doubled = append(c.view.Doubled, fmt.Sprintf("process %d, of %s", a.PID, fix.UserName(a.UID)))
 		}
 	}
 }
+
+func guessed(s procs.Supervisord) bool { return s.Guess }
 
 func leftKey(left []procs.Left) string {
 	if len(left) == 0 {
@@ -296,7 +303,7 @@ func (s *DoctorService) plans(c checked) ([]fix.Plan, *GuideView, *fix.Explanati
 	}
 	f := fix.MacFacts{
 		Situation: sit, NoBrew: !s.fixes.mac, Arm: s.fixes.arm,
-		Supervisord: c.bin, D: c.d, Home: home,
+		Supervisord: c.bin, D: c.d, Home: home, Chosen: s.rt.Settings().ConfigPath != "" || s.settings.envPath != "",
 		IncludeDir: c.report.IncludeDir, Alive: c.alive, Left: c.left,
 	}
 	f.IncludeMissing = c.report.IncludeMissing
@@ -310,13 +317,14 @@ func (s *DoctorService) plans(c checked) ([]fix.Plan, *GuideView, *fix.Explanati
 	}
 	if sit == doctor.Down {
 		f.Loaded = s.fixes.mac && s.fixes.loaded(ctx)
-		f.Aside = fix.Aside(c.d, c.inv)
+		f.Aside = fix.Aside(c.d, c.all)
 		f.Check, f.Unchecked = s.verdict(ctx, c)
 		f.Work = s.workDir(c)
 		if len(c.alive) > 0 {
 			f.Started, _ = procs.StartTime(ctx, c.alive[0].PID)
 			label, ok := s.fixes.userJob(ctx, c.alive[0].PID)
-			f.Job = label != "" || !ok // in doubt, launchd gets the time to start it first
+			// In doubt, launchd or systemd --user gets the time to start it first.
+			f.Job = label != "" || !ok || !s.fixes.mac
 		}
 	}
 	plan, guide := fix.PlanMac(f)
@@ -352,7 +360,7 @@ func (s *DoctorService) linuxPlans(ctx context.Context, c checked) ([]fix.Plan, 
 		return nil, nil, nil
 	}
 	f := fix.LinuxFacts{Situation: c.report.Situation, Distro: platform.Distro{Name: c.view.Linux.Distro, Family: platform.Family(c.view.Linux.Family)},
-		D: c.d, Inv: c.inv, User: c.view.User, UID: os.Getuid(), Unit: c.view.Linux.Service, Alive: c.alive, Left: c.left, Root: s.fixes.root}
+		D: c.d, Inv: c.all, User: c.view.User, UID: os.Getuid(), Unit: c.view.Linux.Service, Alive: c.alive, Left: c.left, Root: s.fixes.root}
 	if c.report.Situation != doctor.NoSup {
 		f.Content, _ = os.ReadFile(c.d.ConfigPath)
 		f.UnitKnown = s.fixes.unitKnown(ctx, f.Unit)
@@ -370,8 +378,8 @@ func (s *DoctorService) rootPlans(ctx context.Context, c checked) ([]fix.Plan, *
 	if err != nil {
 		return nil, nil, nil
 	}
-	f := fix.RootFacts{D: c.d, Inv: c.inv, Content: content, Supervisord: c.bin, Brews: s.fixes.brews(),
-		User: c.view.User, UID: os.Getuid(), Alive: c.alive, Root: s.fixes.root, Work: s.workDir(c)}
+	f := fix.RootFacts{D: c.d, Inv: c.all, Content: content, Supervisord: c.bin, Brews: s.fixes.brews(),
+		User: c.view.User, UID: os.Getuid(), Alive: c.alive, Root: s.fixes.root, Work: s.workDir(c), Env: s.checkEnv(c)}
 	f.Check, f.Unchecked = s.verdict(ctx, c)
 	if len(c.alive) > 0 {
 		f.Started, _ = procs.StartTime(ctx, c.alive[0].PID)
@@ -409,10 +417,10 @@ func (s *DoctorService) undoPlan(c checked) (fix.Plan, bool) {
 		return fix.Plan{}, false
 	}
 	if !s.fixes.mac {
-		p, err := fix.PlanLinuxUndoConf(o.path, o.before, o.after, c.view.Linux.Service, fix.StopTime(c.inv))
+		p, err := fix.PlanLinuxUndoConf(o.path, o.before, o.after, c.view.Linux.Service, fix.StopTime(c.all))
 		return p, err == nil
 	}
-	return fix.PlanUndoConf(o.path, o.before, o.after, c.d.Transport, c.bin, s.workDir(c)), true
+	return fix.PlanUndoConf(o.path, o.before, o.after, c.d.Transport, c.bin, s.workDir(c), s.checkEnv(c)...), true
 }
 
 // ownFolderPlan makes a config folder that isn't this user's theirs, when
@@ -421,7 +429,7 @@ func (s *DoctorService) ownFolderPlan(c checked, home string) []fix.Plan {
 	dir := c.report.IncludeDir
 	fi, err := os.Lstat(dir)
 	if err != nil || !fi.IsDir() || !platform.DirWritable(filepath.Dir(dir)) || !doctor.SafeFolder(dir, c.d.ConfigPath, home) ||
-		len(c.alive) != 1 || c.alive[0].UID != os.Getuid() {
+		len(c.alive) != 1 || c.alive[0].UID != os.Getuid() || c.alive[0].Guess {
 		return nil
 	}
 	return []fix.Plan{fix.PlanOwnFolder(dir, len(c.inv.Files))}
@@ -433,12 +441,12 @@ func (s *DoctorService) verdict(ctx context.Context, c checked) (mistake, unchec
 	if c.bin == "" || c.d.ConfigPath == "" {
 		return "", "supervisord isn’t installed for you, so Visor can’t ask it"
 	}
-	for _, f := range c.inv.Files {
+	for _, f := range c.all.Files {
 		if errors.Is(f.Err, os.ErrPermission) {
 			return "", "only the administrator can read " + filepath.Base(f.Path)
 		}
 	}
-	switch out, ok, ran := s.fixes.check(ctx, c.bin, c.d.ConfigPath, s.workDir(c)); {
+	switch out, ok, ran := s.fixes.check(ctx, c.bin, c.d.ConfigPath, s.workDir(c), s.checkEnv(c)...); {
 	case !ran:
 		return "", fix.WhyUnchecked(out)
 	case !ok:
@@ -463,6 +471,18 @@ func (s *DoctorService) workDir(c checked) string {
 	return filepath.Dir(c.d.ConfigPath)
 }
 
+// checkEnv is the environment supervisord reads its config with: Visor's own
+// (nil) only when Visor starts it.
+func (s *DoctorService) checkEnv(c checked) []string {
+	if len(c.alive) > 0 && c.alive[0].UID == s.fixes.root || c.view.Linux != nil && c.view.Linux.SystemService {
+		return fix.ServiceEnv()
+	}
+	if _, brew := fix.StartCommand(c.d, c.bin, s.fixes.brews()); brew != nil {
+		return fix.LoginEnv()
+	}
+	return nil
+}
+
 func guideView(g fix.Guide, c checked, brew fix.Brew) *GuideView {
 	v := &GuideView{ID: g}
 	switch g {
@@ -476,6 +496,13 @@ func guideView(g fix.Guide, c checked, brew fix.Brew) *GuideView {
 		v.Text = "On an Intel Mac, Homebrew builds supervisord and Python itself. For that it needs Apple’s developer tools, which are free. Apple’s own installer opens and asks what it needs."
 		v.Commands = "xcode-select --install"
 	case fix.GuideAliveOther:
+		if slices.ContainsFunc(c.alive, guessed) {
+			a := c.alive[slices.IndexFunc(c.alive, guessed)]
+			v.Title = "A supervisord runs that may be this one"
+			v.Text = fmt.Sprintf("It was started with the bare name %s (process %d, of %s), and Visor can’t tell whether that is this config. If it is, stop it first, then check again. If it belongs to something else, leave it alone and start yours in a terminal.", filepath.Base(a.Config), a.PID, fix.UserName(a.UID))
+			v.Commands = c.view.StartCommand
+			break
+		}
 		v.Title = "A supervisord already runs with this config"
 		var who []string
 		for _, a := range c.alive {
@@ -520,7 +547,8 @@ func (s *DoctorService) Fix(id, key string) (DoctorView, error) {
 	if err != nil {
 		return DoctorView{}, err
 	}
-	defer end()
+	ended := func() {}
+	defer func() { end(); ended() }() // in this order: a window that hears of the end may ask at once
 	before := s.look()
 	i := slices.IndexFunc(before.view.Fixes, func(p fix.Plan) bool { return string(p.ID) == id && p.Key == key })
 	if i < 0 || key == "" {
@@ -528,7 +556,7 @@ func (s *DoctorService) Fix(id, key string) (DoctorView, error) {
 	}
 	plan := before.view.Fixes[i]
 	// A window that opened halfway didn't start this fix: tell it, too.
-	defer func() { s.emit(EventFix, fix.Progress{Fix: plan.ID, State: "end"}) }()
+	ended = func() { s.emit(EventFix, fix.Progress{Fix: plan.ID, State: "end"}) }
 	run.mu.Lock()
 	run.plan, run.states = &plan, make([]string, len(plan.Steps))
 	run.mu.Unlock()
@@ -609,7 +637,7 @@ func (s *DoctorService) note(p fix.Plan, c checked) string {
 	switch p.ID {
 	case fix.Takeover:
 		n := "supervisord now runs as you, and Visor can manage it."
-		for _, name := range fix.LostPrograms(c.inv, c.view.User, os.Getuid()) {
+		for _, name := range fix.LostPrograms(c.all, c.view.User, os.Getuid()) {
 			n += " “" + name + "” runs as another user, which only the administrator’s supervisord can do."
 		}
 		if fi, err := os.Stat(filepath.Join(s.fixes.brew().Prefix, "Cellar", "supervisor")); err == nil && ownerName(fi) == "root" {

@@ -59,7 +59,7 @@ func realAdminSaver() *adminSaver {
 		if err != nil {
 			return "", false
 		}
-		out, ok, ran := fix.CheckWith(context.Background(), bin, conf, "/", changed) // the system's service works in /
+		out, ok, ran := fix.CheckWith(context.Background(), bin, conf, "/", changed, fix.ServiceEnv()...) // the system's service works in /
 		return out, ran && !ok
 	}}
 }

@@ -161,6 +161,8 @@ async function resume(): Promise<boolean> {
     return false
   }
   running.value = { plan: r.Plan, states: r.States ?? [], lines: r.Output ? r.Output.split('\n') : [] }
+  // Its end may have been told before there was anything here to end.
+  if (!(await DoctorService.Running()).Plan && running.value && !mine) await look()
   return true
 }
 

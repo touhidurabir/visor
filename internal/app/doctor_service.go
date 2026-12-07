@@ -125,8 +125,9 @@ type checked struct {
 	view   DoctorView
 	report doctor.Report
 	d      config.Discovery
-	bin    string // supervisord, "" when it wasn't found
-	inv    config.Inventory
+	bin    string           // supervisord, "" when it wasn't found
+	inv    config.Inventory // the included files
+	all    config.Inventory // with the programs of supervisord.conf itself
 	// Set by look.
 	left  []procs.Left
 	alive []procs.Supervisord
@@ -201,6 +202,7 @@ func (s *DoctorService) check() checked {
 	c := checked{report: r, d: found, bin: bin}
 	if found.ConfigPath != "" {
 		c.inv, _ = config.LoadInventory(found)
+		c.all, _ = config.LoadAll(found)
 	}
 	if r.Situation == doctor.NotWritable && !r.IncludeMissing {
 		v.FolderCommand = folderCommand(c, r.IncludeDir)

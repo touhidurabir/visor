@@ -107,6 +107,12 @@ const (
 // own config.
 const setup = linuxFunctions + `
 family=$1 conf=$2 unit=$3 user=$4 owner=$5
+# An earlier install may have left programs, which the package has started by
+# now. A reload waits for them, systemctl restart only 90 seconds.
+again() {
+	if supervisorctl -c "$conf" pid >/dev/null 2>&1 && supervisorctl -c "$conf" reload; then return 0; fi
+	systemctl restart "$unit"
+}
 case $family in
 debian)
 	if ! apt-cache show supervisor >/dev/null 2>&1; then apt-get update || return 30; fi
@@ -124,12 +130,14 @@ if ! grep -Eqi '^chown[[:space:]]*[=:]' "$conf" && [ "$(grep -c '^\[unix_http_se
 fi
 echo VISOR-STEP:2
 systemctl enable "$unit" || return 27
-systemctl restart "$unit"
-answers "$conf" 60 && return 0
+again
+answers "$conf" 600
+code=$?
+if [ "$code" = 0 ] || [ "$code" = 28 ]; then return "$code"; fi
 if [ -n "$old" ]; then
 	printf '%s' "$old" | base64 -d | put "$conf" "$conf" || return 21
-	systemctl restart "$unit"
-	answers "$conf" 60 && return 31
+	again
+	answers "$conf" 600 && return 31
 fi
 return 27`
 

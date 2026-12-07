@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -107,6 +108,9 @@ func planLinuxStart(f LinuxFacts) (Plan, Guide) {
 	if f.Check != "" {
 		return Plan{}, GuideConfig
 	}
+	if !f.Closed {
+		return Plan{}, "" // the script would refuse it, after the password
+	}
 	op, err := admin.StartUnit(f.Unit, f.D.ConfigPath)
 	if err != nil {
 		return Plan{}, ""
@@ -117,7 +121,8 @@ func planLinuxStart(f LinuxFacts) (Plan, Guide) {
 }
 
 func planLinuxOpen(f LinuxFacts) (Plan, Guide) {
-	if len(f.Alive) != 1 || f.Alive[0].UID != f.Root || !f.Closed {
+	alive := slices.DeleteFunc(slices.Clone(f.Alive), func(s procs.Supervisord) bool { return s.Guess })
+	if len(alive) != 1 || alive[0].UID != f.Root || !f.Closed {
 		return Plan{}, ""
 	}
 	next, err := config.OpenSocket(f.Content, f.UID, f.User)

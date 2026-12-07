@@ -84,7 +84,9 @@ func TestOpenSocketAndPutItBack(t *testing.T) {
 	writeFile(t, i.ConfigPath(), string(after), 0o600)
 	// Nor when supervisord couldn't start again.
 	good := d.fixes.check
-	d.fixes.check = func(context.Context, string, string, string) (string, bool, bool) { return "Error: x", false, true }
+	d.fixes.check = func(context.Context, string, string, string, ...string) (string, bool, bool) {
+		return "Error: x", false, true
+	}
 	if v := d.Run(); len(v.Fixes) != 0 {
 		t.Errorf("offered although it would stay down: %+v", v.Fixes)
 	}

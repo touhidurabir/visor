@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -31,7 +32,7 @@ func quietHost() fixHost {
 		devTools:  func() bool { return true },
 		loaded:    func(context.Context) bool { return false },
 		procs:     func(context.Context) ([]procs.Proc, error) { return nil, nil },
-		check:     func(context.Context, string, string, string) (string, bool, bool) { return "", true, true },
+		check:     func(context.Context, string, string, string, ...string) (string, bool, bool) { return "", true, true },
 		systemJob: func(context.Context, int) (string, bool) { return "", true },
 		userJob:   func(context.Context, int) (string, bool) { return "", true },
 		unitKnown: func(context.Context, string) bool { return false },
@@ -116,7 +117,7 @@ func TestFixStartDiesAtOnce(t *testing.T) {
 	d, _, _ := newDoctor(t, conf, "", nil)
 	script(t, d, "echo '==> Successfully started `supervisor`'")
 	key := onlyFix(t, d.Run()).Key
-	d.fixes.check = func(context.Context, string, string, string) (string, bool, bool) {
+	d.fixes.check = func(context.Context, string, string, string, ...string) (string, bool, bool) {
 		return "Error: program section program:q does not specify a command in section 'program:q' (file: '" + ini + "')", false, true
 	}
 	// It was fine when it was shown and isn't now: the plan is another one.
@@ -131,11 +132,11 @@ func TestFixStartDiesAtOnce(t *testing.T) {
 	// The check passes before the start and finds it after.
 	calls := 0
 	bad := d.fixes.check
-	d.fixes.check = func(ctx context.Context, a, b, c string) (string, bool, bool) {
+	d.fixes.check = func(ctx context.Context, a, b, c string, env ...string) (string, bool, bool) {
 		if calls++; calls <= 2 {
 			return "", true, true
 		}
-		return bad(ctx, a, b, c)
+		return bad(ctx, a, b, c, env...)
 	}
 	v, err := d.Fix("start", onlyFix(t, d.Run()).Key)
 	if err != nil || v.Failure == nil || v.Failure.Arg != ini {
@@ -186,6 +187,9 @@ func TestCancelFixAndRunning(t *testing.T) {
 	var seen []fix.Progress
 	d.emit = func(name string, data any) {
 		if name == EventFix {
+			if data.(fix.Progress).State == "end" && d.Running().Plan != nil {
+				t.Error("a window that asks at the end still finds it running")
+			}
 			mu.Lock()
 			seen = append(seen, data.(fix.Progress))
 			mu.Unlock()
@@ -551,11 +555,60 @@ func TestUncheckedSupervisordIsLeftAlone(t *testing.T) {
 	if p := onlyFix(t, d.Run()); len(p.Steps) != 2 {
 		t.Fatalf("%+v", p)
 	}
-	d.fixes.check = func(context.Context, string, string, string) (string, bool, bool) {
+	d.fixes.check = func(context.Context, string, string, string, ...string) (string, bool, bool) {
 		return "Error: Format string 'x' for 'program:a.command' contains names ('ENV_X') which cannot be expanded.", false, false
 	}
 	v := d.Run()
 	if len(v.Fixes) != 0 || v.Guide == nil || v.Guide.ID != fix.GuideUnchecked || !strings.Contains(v.Guide.Text, "ENV_") || !strings.HasPrefix(v.Guide.Commands, "kill ") {
 		t.Errorf("%+v %+v", v.Fixes, v.Guide)
+	}
+}
+
+// Project A runs, started with the bare name of its config. Visor looks at
+// project B, which is stopped: A is never stopped for it.
+func TestAnotherProjectsSupervisordIsLeftAlone(t *testing.T) {
+	conf, _ := downConf(t)
+	d, _, _ := newDoctor(t, conf, "", nil)
+	pid := os.Getpid()
+	d.fixes.procs = func(context.Context) ([]procs.Proc, error) {
+		return []procs.Proc{{PID: pid, PPID: 1, UID: os.Getuid(), Command: "supervisord -c " + filepath.Base(conf)},
+			{PID: pid + 1, PPID: 1, UID: os.Getuid(), Command: "supervisord -c " + filepath.Base(conf)}}, nil
+	}
+	v := d.Run()
+	if len(v.Fixes) != 0 || v.Guide == nil || strings.Contains(v.Guide.Commands, "kill") || !strings.Contains(v.Guide.Text, "can’t tell") || len(v.Doubled) != 0 {
+		t.Errorf("%+v %+v %v", v.Fixes, v.Guide, v.Doubled)
+	}
+}
+
+// Programs written in supervisord.conf itself are programs, too.
+func TestLeftoverOfTheMainFile(t *testing.T) {
+	conf, _ := downConf(t)
+	b, err := os.ReadFile(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, conf, string(b)+"\n[program:inmain]\ncommand=/srv/inmain/worker\n", 0o600)
+	d, _, _ := newDoctor(t, conf, "", nil)
+	d.fixes.procs = func(context.Context) ([]procs.Proc, error) {
+		return []procs.Proc{{PID: 4242, PPID: 1, UID: os.Getuid(), Command: "/srv/inmain/worker"}}, nil
+	}
+	if v := d.Run(); len(v.Left) != 1 || v.Left[0].Program != "inmain" {
+		t.Errorf("%+v", v.Left)
+	}
+}
+
+// Its own pid file says that the one with the bare name is this one.
+func TestPidFileSettlesAGuess(t *testing.T) {
+	conf, _ := downConf(t)
+	d, _, _ := newDoctor(t, conf, "", nil)
+	d.fixes.procs = func(context.Context) ([]procs.Proc, error) {
+		return []procs.Proc{{PID: os.Getpid(), PPID: 1, UID: os.Getuid(), Command: "supervisord -c " + filepath.Base(conf)}}, nil
+	}
+	if v := d.Run(); len(v.Fixes) != 0 {
+		t.Fatalf("%+v", v.Fixes)
+	}
+	writeFile(t, filepath.Join(filepath.Dir(conf), "s.pid"), strconv.Itoa(os.Getpid())+"\n", 0o600)
+	if p := onlyFix(t, d.Run()); p.Button != "Start it again" {
+		t.Errorf("%+v", p)
 	}
 }

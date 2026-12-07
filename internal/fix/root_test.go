@@ -307,7 +307,9 @@ func TestOpenSocket(t *testing.T) {
 	}
 
 	// supervisord's parser refuses the change: nobody is asked either.
-	if r := Run(context.Background(), plan, Env{Admin: a, Backups: backups, Check: func(context.Context, string, string, string) (string, bool, bool) { return noCommand, false, true }}, func(Progress) {}); !errors.Is(r.Err, ErrConfigRefused) || len(a.calls) != 0 || read() != plan.Before {
+	if r := Run(context.Background(), plan, Env{Admin: a, Backups: backups, Check: func(context.Context, string, string, string, ...string) (string, bool, bool) {
+		return noCommand, false, true
+	}}, func(Progress) {}); !errors.Is(r.Err, ErrConfigRefused) || len(a.calls) != 0 || read() != plan.Before {
 		t.Errorf("%+v %v", r, a.calls)
 	}
 	if left, _ := filepath.Glob(i.Dir() + "/.visor-check-*"); len(left) != 0 {

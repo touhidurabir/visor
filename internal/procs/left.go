@@ -59,7 +59,7 @@ func Programs(inv config.Inventory) []Program {
 // scriptLine is how ps shows a script: the interpreter of its first line
 // comes first. env runs the one it names.
 func scriptLine(words []string) string {
-	if !filepath.IsAbs(words[0]) {
+	if !filepath.IsAbs(words[0]) || !isFile(words[0]) { // opening a pipe would wait for its writer
 		return ""
 	}
 	f, err := os.Open(words[0])
@@ -179,7 +179,7 @@ func LeftRunning(ps []Proc, programs []Program, cwd func(pid int) string) []Left
 			continue
 		}
 		for _, prog := range programs {
-			if p.Command != prog.Command && (prog.Script == "" || p.Command != prog.Script) || !inItsFolder(p, prog, cwd) {
+			if !isCommand(p.Command, prog.Command) && !isCommand(p.Command, prog.Script) || !inItsFolder(p, prog, cwd) {
 				continue
 			}
 			out = append(out, Left{Proc: p, Program: prog.Name, Signal: prog.Signal, Group: prog.Group, Mine: p.UID == os.Getuid()})
@@ -189,23 +189,44 @@ func LeftRunning(ps []Proc, programs []Program, cwd func(pid int) string) []Left
 	return out
 }
 
-// sharedBins hold programs any project runs, like php: their path says
-// nothing about whose process it is.
-var sharedBins = []string{"/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin", "/usr/sbin", "/sbin", "/snap/bin"}
+// sharedBins hold programs any project runs, and runners are programs that
+// run a project's own file: neither path says whose process it is.
+var (
+	sharedBins = []string{"/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin", "/usr/sbin", "/sbin", "/snap/bin"}
+	runners    = []string{"php", "node", "npm", "npx", "pnpm", "yarn", "bun", "deno", "python", "ruby", "bundle", "perl", "java", "composer"}
+)
 
 func inItsFolder(p Proc, prog Program, cwd func(pid int) string) bool {
 	first, args := cutWord(prog.Command)
-	if strings.Contains(" "+args, " /") || filepath.IsAbs(first) && (args == "" || prog.Script != "" || !slices.Contains(sharedBins, filepath.Dir(first))) {
+	if strings.Contains(" "+args, " /") {
 		return true
 	}
-	if prog.Dir == "" {
+	if prog.Dir != "" {
+		dir := cwd(p.PID)
+		if dir == "" {
+			return p.UID != os.Getuid()
+		}
+		return real(dir) == real(prog.Dir)
+	}
+	if !filepath.IsAbs(first) {
 		return false
 	}
-	dir := cwd(p.PID)
-	if dir == "" {
-		return p.UID != os.Getuid()
+	runs := slices.ContainsFunc(runners, func(r string) bool { return strings.HasPrefix(filepath.Base(first), r) })
+	return args == "" || !runs && (prog.Script != "" || !slices.Contains(sharedBins, filepath.Dir(first)))
+}
+
+// macPython is how Homebrew's and python.org's Python show up in ps,
+// whatever it was started as.
+const macPython = "/Python.app/Contents/MacOS/Python"
+
+// isCommand reports whether a process shown as command was started as want.
+func isCommand(command, want string) bool {
+	if want == "" || command == want {
+		return want != ""
 	}
-	return real(dir) == real(prog.Dir)
+	i := strings.Index(command, macPython+" ")
+	first, args := cutWord(want)
+	return i > 0 && strings.HasPrefix(filepath.Base(first), "python") && command[i+len(macPython)+1:] == args
 }
 
 // Stop sends each of left its stop signal and waits until they have ended,

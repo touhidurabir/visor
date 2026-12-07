@@ -15,6 +15,7 @@ import (
 	"github.com/touhidurabir/visor/internal/config"
 	"github.com/touhidurabir/visor/internal/doctor"
 	"github.com/touhidurabir/visor/internal/procs"
+	"github.com/touhidurabir/visor/internal/supervisor"
 )
 
 // Nothing that runs is stopped when nobody could say whether it comes back.
@@ -166,7 +167,11 @@ func TestUndoConfChecksFirst(t *testing.T) {
 }
 
 func TestSetupWithAConfigOfTheirOwn(t *testing.T) {
-	p, _ := PlanMac(missing(func(f *MacFacts) { f.D.ConfigPath = "/Users/penny/app/supervisord.conf" }))
+	own := func(f *MacFacts) {
+		f.D.ConfigPath, f.Chosen = "/Users/penny/app/supervisord.conf", true
+		f.D.Transport = supervisor.UnixTransport{Path: "/Users/penny/app/s.sock"}
+	}
+	p, _ := PlanMac(missing(own))
 	if len(p.Steps) != 2 || p.do[1].(startOnce).Conf != "/Users/penny/app/supervisord.conf" || strings.Contains(p.Commands, "brew services") {
 		t.Errorf("%+v", p)
 	}
@@ -178,5 +183,73 @@ func TestDetailsHaveNoArguments(t *testing.T) {
 	}
 	if got := oneLine("/a\nrm -rf ~"); strings.Contains(got, "\n") {
 		t.Error(got)
+	}
+}
+
+// An old config Visor only found isn't what Homebrew's supervisord runs.
+func TestSetupStartsNoConfigNobodyChose(t *testing.T) {
+	p, _ := PlanMac(missing(func(f *MacFacts) { f.D.ConfigPath = "/usr/local/etc/supervisord.conf" }))
+	if last := p.do[len(p.do)-1].(startOnce); last.Conf != "/opt/homebrew/etc/supervisord.conf" || !strings.Contains(p.Commands, "brew services start") {
+		t.Errorf("%+v", p)
+	}
+	// One that stays in the foreground would end with the fix.
+	if p, g := PlanMac(missing(func(f *MacFacts) {
+		f.D.ConfigPath, f.Chosen, f.D.NoDaemon = "/Users/penny/app/supervisord.conf", true, true
+		f.D.Transport = supervisor.UnixTransport{Path: "/x.sock"}
+	})); p.ID != "" || g != "" {
+		t.Errorf("nodaemon: %q %+v", g, p)
+	}
+}
+
+// One that only has the same file name may be another project's.
+func TestGuessedSupervisordIsNeverStopped(t *testing.T) {
+	guess := sup(os.Getuid())
+	guess.Guess = true
+	if p, g := PlanMac(stopped(func(f *MacFacts) { f.Alive, f.Started = []procs.Supervisord{guess}, "then" })); p.ID != "" || g != GuideAliveOther {
+		t.Errorf("%q %+v", g, p)
+	}
+	f := rootFacts(t, "")
+	f.Alive[0].Guess = true
+	if p, no := PlanTakeover(f); p.ID != "" || no == "" {
+		t.Errorf("takeover: %+v", p)
+	}
+	if p, no := PlanOpenSocket(f); p.ID != "" || no == "" {
+		t.Errorf("open: %+v", p)
+	}
+}
+
+// Visor's environment isn't the service's: what only Visor knows proves
+// nothing.
+func TestCheckConfigInTheServicesEnvironment(t *testing.T) {
+	bin := realSupervisord(t)
+	t.Setenv("VISOR_ONLY", "x")
+	conf, dir := testConf(t, "[program:a]\ncommand=/bin/echo %(ENV_VISOR_ONLY)s\n")
+	_ = dir
+	if out, ok, ran := CheckConfig(context.Background(), bin, conf, "/"); !ok || !ran {
+		t.Fatalf("with Visor's own: %s", out)
+	}
+	for name, env := range map[string][]string{"service": ServiceEnv(), "login": LoginEnv()} {
+		if _, ok, ran := CheckConfig(context.Background(), bin, conf, "/", env...); ok || ran {
+			t.Errorf("%s: ok %v, ran %v", name, ok, ran)
+		}
+	}
+	t.Setenv("HOME", "/Users/penny")
+	conf, _ = testConf(t, "[program:a]\ncommand=/bin/echo %(ENV_HOME)s\n")
+	if out, ok, _ := CheckConfig(context.Background(), bin, conf, "/", LoginEnv()...); !ok {
+		t.Errorf("launchd gives a person's job HOME: %s", out)
+	}
+	if _, _, ran := CheckConfig(context.Background(), bin, conf, "/", ServiceEnv()...); ran {
+		t.Error("the system's service has no HOME")
+	}
+}
+
+// The script refuses a config that isn't root's alone, so nobody is asked
+// for a password first.
+func TestLinuxStartOnlyWithRootsConfig(t *testing.T) {
+	if p, g := PlanLinux(linux(doctor.Down, func(f *LinuxFacts) { f.Closed = true })); p.ID != Start {
+		t.Fatalf("%q %+v", g, p)
+	}
+	if p, _ := PlanLinux(linux(doctor.Down, func(f *LinuxFacts) { f.Closed = false })); p.ID != "" {
+		t.Errorf("%+v", p)
 	}
 }

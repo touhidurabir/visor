@@ -30,6 +30,7 @@ type MacFacts struct {
 
 	Supervisord string
 	D           config.Discovery
+	Chosen      bool // the person chose the config, Visor didn't just find it
 	Home        string
 	IncludeDir  string
 	// IncludeMissing: IncludeDir isn't there. CanCreate: this user could.
@@ -90,7 +91,7 @@ func canCreateFolder(f MacFacts) bool {
 // runs this config, or somebody else's programs of it are left running.
 func blocked(f MacFacts) Guide {
 	for _, s := range f.Alive {
-		if s.UID != os.Getuid() {
+		if s.UID != os.Getuid() || s.Guess {
 			return GuideAliveOther
 		}
 	}
@@ -132,8 +133,10 @@ func planSetup(f MacFacts) (Plan, Guide) {
 	}
 	p.add(install, command{Cmd{Path: f.Brew.Bin, Args: []string{"install", "supervisor"}, Env: brewEnv}})
 	p.Commands = "HOMEBREW_NO_AUTO_UPDATE=1 brew install supervisor\n"
-	if own := f.D.ConfigPath; own != "" && own != conf {
-		// The person chose a config of their own: that one is started.
+	if own := f.D.ConfigPath; f.Chosen && own != "" && own != conf {
+		if f.D.NoDaemon || f.D.Transport == nil {
+			return Plan{}, "" // started from here it would end with the fix, or Visor couldn't reach it
+		}
 		p.Commands += "supervisord -c " + shellQuote(own)
 		p.add(Step{Title: "Start it as you", Detail: own}, startOnce{Conf: own, Cmd: Cmd{Path: filepath.Join(f.Brew.Prefix, "bin", "supervisord"), Args: []string{"-c", own}, Timeout: startTimeout, Dir: filepath.Dir(own)}})
 		return p.seal(), ""

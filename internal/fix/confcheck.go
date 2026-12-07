@@ -31,10 +31,11 @@ var otherEnv = regexp.MustCompile(`contains names \([^)]*ENV_[^)]*\) which canno
 
 // CheckConfig asks supervisord's own parser about the config at conf, with
 // the Python the supervisord file names in its first line. work is the
-// folder supervisord would run in. out is what it says is wrong. ran is
+// folder supervisord would run in, and env its environment (Visor's own when
+// there is none). out is what it says is wrong. ran is
 // false when it couldn't be asked: that is no verdict, and nothing that runs
 // may be stopped on the strength of it.
-func CheckConfig(ctx context.Context, supervisord, conf, work string) (out string, ok, ran bool) {
+func CheckConfig(ctx context.Context, supervisord, conf, work string, env ...string) (out string, ok, ran bool) {
 	python := pythonOf(supervisord)
 	if python == nil {
 		return "", false, false
@@ -47,7 +48,7 @@ func CheckConfig(ctx context.Context, supervisord, conf, work string) (out strin
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, python[0], append(python[1:], "-c", checkScript, conf, work)...)
-	cmd.Dir = dir
+	cmd.Dir, cmd.Env = dir, env
 	cmd.WaitDelay = time.Second
 	b, err := cmd.CombinedOutput()
 	out = strings.TrimSpace(string(b))
@@ -109,4 +110,20 @@ func pythonOf(supervisord string) []string {
 		return nil
 	}
 	return words
+}
+
+// ServiceEnv is all of the environment Visor can count on where systemd, or
+// launchd as root, runs supervisord. A %(ENV_X)s with another name is then
+// no verdict instead of a wrong one.
+func ServiceEnv() []string { return []string{"PATH=" + os.Getenv("PATH")} }
+
+// LoginEnv is the same for a launchd job of the person's own.
+func LoginEnv() []string {
+	env := ServiceEnv()
+	for _, k := range []string{"HOME", "USER", "LOGNAME", "SHELL", "TMPDIR"} {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
 }

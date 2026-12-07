@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -68,6 +69,21 @@ func LoadInventory(d Discovery) (Inventory, error) {
 	if err != nil {
 		return Inventory{}, err
 	}
+	return load(d, paths)
+}
+
+// LoadAll is LoadInventory with supervisord.conf itself in front: it can
+// hold programs, too.
+func LoadAll(d Discovery) (Inventory, error) {
+	paths, err := expandGlobs(d)
+	if err != nil {
+		return Inventory{}, err
+	}
+	paths = slices.DeleteFunc(paths, func(p string) bool { return p == d.ConfigPath })
+	return load(d, append([]string{d.ConfigPath}, paths...))
+}
+
+func load(d Discovery, paths []string) (Inventory, error) {
 	inv := Inventory{groupFile: map[string]string{}}
 	parsed := make([]File, len(paths))
 	groupOf := map[string]string{} // program name -> group

@@ -74,7 +74,7 @@ type Env struct {
 	Admin   admin.Runner  // asks for the administrator; nil when a plan has no such step
 	Backups apply.Backups // where a changed supervisord.conf is kept
 	// Check is CheckConfig.
-	Check func(ctx context.Context, supervisord, conf, work string) (out string, ok, ran bool)
+	Check func(ctx context.Context, supervisord, conf, work string, env ...string) (out string, ok, ran bool)
 }
 
 // runner is what an action works with.
