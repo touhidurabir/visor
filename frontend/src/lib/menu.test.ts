@@ -40,6 +40,8 @@ describe('menu bar choices', () => {
   it('goes to Remote servers to connect (the popover, in the server build), and nowhere else by path', () => {
     send('/servers?connect=abc')
     expect(push).toHaveBeenCalledWith('/servers?connect=abc')
+    send('/servers') // none saved yet
+    expect(push).toHaveBeenLastCalledWith('/servers')
     push.mockReset()
     send('/settings')
     send('/serversx')

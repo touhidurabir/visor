@@ -11,7 +11,7 @@
 import McpAsk from '../components/McpAsk.vue'
 import { computed, ref } from 'vue'
 import { Window } from '@wailsio/runtime'
-import { isMac, platform } from '../lib/platform'
+import { hereName, isMac, platform } from '../lib/platform'
 import { ShellService, type ConfigView, type ProcessView } from '../../bindings/github.com/touhidurabir/visor/internal/app'
 import { ServerService } from '../lib/api'
 import { errorMessage, useOverview } from '../lib/overview'
@@ -21,10 +21,11 @@ import { useNotifications } from '../lib/notifications'
 import { Events } from '@wailsio/runtime'
 import { VisorTabs } from '../../bindings/events'
 import ProductionPrompt from '../components/ProductionPrompt.vue'
+import SavedServers from '../components/SavedServers.vue'
 import TrayServer from '../components/TrayServer.vue'
 import { refreshTabs } from '../lib/servers'
 import { serverTabs } from '../lib/tabs'
-import { VERB_LABEL, actionTargets, downLine, foldLabel, footerReason, itemActions, itemLook, rowLook, trayActions, trayGroups, trayHeader, type TrayItem, type TrayVerb } from '../lib/tray'
+import { VERB_LABEL, actionTargets, downLine, foldLabel, footerReason, itemActions, itemLook, popoverTitle, rowLook, trayActions, trayGroups, trayHeader, type TrayItem, type TrayVerb } from '../lib/tray'
 
 const { overview, error: loadError, reload } = useOverview()
 const flow = useApplyFlow(() => reload())
@@ -56,12 +57,16 @@ const local = computed(() => ({ name: server.value?.Name ?? 'Local', ...trayHead
 // section starts folded; the header then names them all.
 const grouped = computed(() => serverTabs.value.length > 0)
 const localOpen = ref(false)
-const showLocal = computed(() => !grouped.value || localOpen.value)
-const sections = computed(() => [
-  grouped.value
-    ? { key: 'all', name: `${platform().local} and ${serverTabs.value.length} ${serverTabs.value.length === 1 ? 'server' : 'servers'}`, tone: '', badge: null, meta: '' }
-    : { key: 'local', ...local.value },
-])
+// Used with remote servers only: this computer is one quiet row, last.
+const notSetUp = computed(() => !!server.value?.NotSetUp)
+const showLocal = computed(() => !notSetUp.value && (!grouped.value || localOpen.value))
+const sections = computed(() => {
+  const title = popoverTitle(platform().local, notSetUp.value, serverTabs.value.length)
+  return [title ? { key: 'all', tone: '', badge: null, ...title } : { key: 'local', ...local.value }]
+})
+// Nothing to show from any machine: offer the saved servers.
+const offerServers = computed(() => !grouped.value && (notSetUp.value || !!problem.value))
+const savedCount = ref<number | null>(null)
 
 const groups = computed(() =>
   trayGroups(overview.value?.Configs ?? []).map((g, gi) => ({
@@ -178,6 +183,15 @@ async function openDoctor() {
   }
 }
 
+/** Connects in the main window: Remote servers asks and explains there ('' only opens it). */
+async function connectServer(id: string) {
+  try {
+    await ShellService.ConnectServer(id)
+  } catch (e) {
+    notice.value = { kind: 'error', text: `Couldn't open Remote servers: ${errorMessage(e)}` }
+  }
+}
+
 function openVisor() {
   void ShellService.OpenVisor()
 }
@@ -219,7 +233,7 @@ function closePopover() {
     </header>
 
     <div class="list">
-      <button v-if="grouped" type="button" class="local-head" :aria-expanded="localOpen" data-testid="tray-local" @click="localOpen = !localOpen">
+      <button v-if="grouped && !notSetUp" type="button" class="local-head" :aria-expanded="localOpen" data-testid="tray-local" @click="localOpen = !localOpen">
         <span :class="['dot', `d-${local.tone}`]" aria-hidden="true" />
         <span class="who-col">
           <strong>{{ platform().local }}</strong>
@@ -333,6 +347,16 @@ function closePopover() {
       </template>
       <!-- Open servers, under this computer (in the scrolling list). -->
       <TrayServer v-for="t in serverTabs" :key="t.id" :tab="t" />
+      <div v-if="offerServers" class="saved-servers">
+        <h2 v-if="savedCount" class="eyebrow">Saved servers</h2>
+        <SavedServers @loaded="savedCount = $event" @connect="connectServer" />
+        <button v-if="notSetUp && savedCount === 0" type="button" class="btn primary sm" @click="connectServer('')">Add a server…</button>
+      </div>
+      <div v-if="notSetUp" class="not-set-up" data-testid="tray-local">
+        <span class="dot d-idle" aria-hidden="true" />
+        <span class="who-col"><strong>{{ platform().local }}</strong><span class="sub meta">Not set up</span></span>
+        <button type="button" class="btn quiet sm" :aria-label="`Set up ${hereName()}`" @click="openDoctor">Set up</button>
+      </div>
     </div>
     <ProductionPrompt />
 
@@ -364,10 +388,11 @@ function closePopover() {
 
     <footer class="foot">
       <div class="row">
-        <button type="button" class="btn sm" :disabled="restartingAll || !overview || !!problem" :title="offline" @click="restartAll">
+        <button v-if="!notSetUp" type="button" class="btn sm" :disabled="restartingAll || !overview || !!problem" :title="offline" @click="restartAll">
           {{ restartingAll ? 'Restarting…' : 'Restart all' }}
         </button>
         <button
+          v-if="!notSetUp"
           type="button"
           class="btn sm"
           :disabled="flow.running.value || !!pending || !overview || !!problem"
@@ -533,6 +558,9 @@ function closePopover() {
 .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .count-x { flex: none; color: var(--ink3); font-weight: 400; }
 .chev { flex: none; color: var(--ink3); transition: transform .15s; }
+.saved-servers { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 10px 8px 4px; }
+.saved-servers h2 { margin: 0; }
+.not-set-up { display: flex; align-items: center; gap: 10px; margin: 6px 8px 0; padding: 10px 0; border-top: 1px solid var(--line); }
 /* This computer's folding row, as TrayServer's (when servers are open). */
 .local-head { display: flex; align-items: center; gap: 8px; width: calc(100% - 12px); min-height: 40px; margin: 4px 6px; padding: 6px 8px 6px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .local-head:hover { background: var(--hover); }

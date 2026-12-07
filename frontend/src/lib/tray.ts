@@ -212,6 +212,17 @@ export function trayHeader(
 }
 
 /**
+ * The popover's title over several sections: which machines it shows, or
+ * that nothing is connected. null: this computer alone, with its own header
+ * (trayHeader).
+ */
+export function popoverTitle(local: string, notSetUp: boolean, servers: number): { name: string; meta: string } | null {
+  const count = `${servers} ${servers === 1 ? 'server' : 'servers'}`
+  if (notSetUp) return servers ? { name: count, meta: '' } : { name: 'No servers connected', meta: 'Connect to one to see its processes here' }
+  return servers ? { name: `${local} and ${count}`, meta: '' } : null
+}
+
+/**
  * The down card's line under connectionProblem's title. For supervisord
  * not running, the short version (the socket is under Show details); any
  * other problem keeps the dashboard's line, which says what went wrong.

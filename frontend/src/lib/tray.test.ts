@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ConfigView, ProcessView } from '../../bindings/github.com/touhidurabir/visor/internal/app'
 import { connectionProblem } from './connection'
-import { NEEDS_ATTENTION, actionTargets, downLine, foldLabel, footerReason, itemActions, itemLook, rowLook, rowName, stateLine, trayActions, trayGroups, trayHeader } from './tray'
+import { popoverTitle, NEEDS_ATTENTION, actionTargets, downLine, foldLabel, footerReason, itemActions, itemLook, rowLook, rowName, stateLine, trayActions, trayGroups, trayHeader } from './tray'
 
 const p = (Name: string, Status: string, State = 'RUNNING', Since = '') => ({ FullName: `${Name}:${Name}`, Name, Group: Name, Status, State, Since }) as ProcessView
 const cfg = (FileName: string, ...Processes: ProcessView[]) => ({ FileName, Path: `/c/${FileName}`, Processes }) as ConfigView
@@ -204,5 +204,18 @@ describe('down card', () => {
     expect(downLine(auth)).toContain('turned down the username and password')
     expect(downLine(auth)).not.toContain('isn’t running')
     expect(footerReason(auth)).toBe('These need a connection to supervisord.')
+  })
+})
+
+describe('popoverTitle', () => {
+  it('names what is connected when this computer isn’t set up', () => {
+    expect(popoverTitle('This Mac', true, 0)).toEqual({ name: 'No servers connected', meta: 'Connect to one to see its processes here' })
+    expect(popoverTitle('This Mac', true, 1)).toEqual({ name: '1 server', meta: '' })
+    expect(popoverTitle('This Mac', true, 2)).toEqual({ name: '2 servers', meta: '' })
+  })
+  it('names this computer and the servers, or leaves it to this computer’s own header', () => {
+    expect(popoverTitle('This Mac', false, 1)).toEqual({ name: 'This Mac and 1 server', meta: '' })
+    expect(popoverTitle('This Mac', false, 2)).toEqual({ name: 'This Mac and 2 servers', meta: '' })
+    expect(popoverTitle('This Mac', false, 0)).toBeNull()
   })
 })
