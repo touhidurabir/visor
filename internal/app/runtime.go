@@ -929,6 +929,26 @@ func (r *Runtime) Overview() OverviewView {
 
 func (r *Runtime) emitOverview() { r.opts.Emit(EventOverview, r.Overview()) }
 
+// clearAlerts resolves every open issue and marks every notification read.
+func (r *Runtime) clearAlerts() error {
+	r.mu.Lock()
+	tracker := r.tracker
+	r.mu.Unlock()
+	if tracker != nil {
+		var ids []string
+		for _, is := range tracker.Open() {
+			ids = append(ids, is.ID)
+		}
+		if _, err := tracker.ResolveMany(ids); err != nil {
+			return err
+		}
+	}
+	err := r.inbox.MarkAllRead()
+	r.emitNotifications()
+	r.emitOverview()
+	return err
+}
+
 // actionConn is what a user action needs.
 type actionConn struct {
 	ctx     context.Context

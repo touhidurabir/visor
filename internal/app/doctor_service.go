@@ -94,9 +94,14 @@ func NewDoctorService(rt *Runtime, s *SettingsService, login *LoginItemService) 
 // pingTimeout keeps Check again quick when nothing answers.
 const pingTimeout = 3 * time.Second
 
-// Run runs the checks now.
+// Run runs the checks now. When Visor is used with remote servers only and
+// supervisord turns out to answer, this computer is in use from now on.
 func (s *DoctorService) Run() DoctorView {
 	v, _, _ := s.check()
+	answers := v.Situation == string(doctor.Ready) || v.Situation == string(doctor.NotWritable)
+	if answers && s.rt.Settings().RemoteOnly {
+		_ = s.rt.Reconnect() // turns RemoteOnly off; the view says what was found either way
+	}
 	return v
 }
 
@@ -251,6 +256,10 @@ func (s *DoctorService) UseConfig(path string) (DoctorView, error) {
 	}
 	return s.Run(), nil
 }
+
+// FinishRemote finishes first-run setup with remote servers only: this
+// computer's supervisord is left alone until it answers.
+func (s *DoctorService) FinishRemote() error { return s.settings.FinishRemote() }
 
 // Finish records that first-run setup is done, with the notification
 // switch as the person left it, and turns launch at login on when asked.

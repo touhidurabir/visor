@@ -169,6 +169,23 @@ func (s *SettingsService) FinishSetup(notify bool) (SettingsView, error) {
 	return s.saveAndTell(next)
 }
 
+// FinishRemote records that first-run setup is done with remote servers
+// only, and clears what Visor had already raised about this computer's
+// supervisord. One that answers stays in use (Runtime.connect).
+func (s *SettingsService) FinishRemote() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.rt.Settings()
+	next.Onboarded, next.RemoteOnly = true, true
+	if _, err := s.saveAndTell(next); err != nil {
+		return err
+	}
+	if !s.rt.Settings().RemoteOnly {
+		return nil
+	}
+	return s.rt.clearAlerts()
+}
+
 // SetAppearance saves the colour theme ("system", "light" or "dark";
 // anything else means system) and nothing else, puts it into the window
 // chrome and tells every window, so the menu-bar popover follows.

@@ -112,3 +112,100 @@ func TestNotRemoteOnlyStaysAnError(t *testing.T) {
 		t.Error("a stopped supervisord reads as not set up")
 	}
 }
+
+// doctorOn is a DoctorService over a fast-polling Runtime on conf.
+func doctorOn(t *testing.T, start settings.Settings) (*DoctorService, *Runtime, string) {
+	t.Helper()
+	stateDir := t.TempDir()
+	rt, _ := newRuntimeWith(t, RuntimeOptions{StateDir: stateDir, Settings: start, Interval: 30 * time.Millisecond})
+	d := NewDoctorService(rt, NewSettingsService(rt, stateDir, "", nil, nil), nil)
+	d.find = func() (string, string, error) { return "/opt/homebrew/bin/supervisord", "4.2.5", nil }
+	d.moved = func() bool { return true }
+	d.brewAt = func(string) string { return "" }
+	return d, rt, stateDir
+}
+
+func firstRun(conf string) settings.Settings {
+	s := settings.Defaults()
+	s.ConfigPath = conf
+	return s
+}
+
+func TestFinishRemoteFinishesSetup(t *testing.T) {
+	start := firstRun(deadConf(t))
+	start.Notify.Enabled = false
+	d, rt, stateDir := doctorOn(t, start)
+	if err := d.FinishRemote(); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := settings.Load(stateDir); err != nil || !saved.Onboarded || !saved.RemoteOnly || saved.Notify.Enabled {
+		t.Errorf("saved = %+v, %v; want onboarded, remote only, notifications as they were", saved, err)
+	}
+	if sv := rt.Overview().Server; !sv.NotSetUp {
+		t.Errorf("server = %+v, want not set up", sv)
+	}
+}
+
+// First-run Doctor polls a stopped supervisord long enough to open an issue
+// and a notification. Choosing remote servers only takes both away.
+func TestFinishRemoteClearsTheAlarm(t *testing.T) {
+	d, rt, stateDir := doctorOn(t, firstRun(deadConf(t)))
+	waitOverview(t, NewServerService(rt), 5*time.Second, "an open issue", func(ov OverviewView) bool { return ov.Stats.OpenIssues == 1 })
+	if notificationsView(rt.inbox).Unread == 0 {
+		t.Fatal("no unread notification to clear")
+	}
+	if err := d.FinishRemote(); err != nil {
+		t.Fatal(err)
+	}
+	if n := rt.Overview().Stats.OpenIssues; n != 0 {
+		t.Errorf("%d issues still open", n)
+	}
+	if n := notificationsView(rt.inbox).Unread; n != 0 {
+		t.Errorf("%d notifications still unread", n)
+	}
+	rt.Stop()
+	again, _ := newRuntimeWith(t, RuntimeOptions{StateDir: stateDir, Settings: rt.Settings()})
+	if n := again.Overview().Stats.OpenIssues; n != 0 {
+		t.Errorf("%d issues open after a relaunch", n)
+	}
+}
+
+// Connect to a Server… in a menu also finishes setup, whatever Doctor found.
+func TestFinishRemoteKeepsAWorkingSupervisord(t *testing.T) {
+	inst := supervisortest.Start(t, supervisortest.Program{Name: "broken", Command: "sh -c 'exit 1'", Extra: map[string]string{"startretries": "0"}})
+	d, rt, _ := doctorOn(t, firstRun(confOf(inst)))
+	svc := NewServerService(rt)
+	waitOverview(t, svc, 15*time.Second, "an open issue", func(ov OverviewView) bool { return ov.Stats.OpenIssues > 0 })
+	if err := d.FinishRemote(); err != nil {
+		t.Fatal(err)
+	}
+	if s := rt.Settings(); !s.Onboarded || s.RemoteOnly {
+		t.Errorf("settings = %+v, want onboarded and not remote only", s)
+	}
+	ov := waitOverview(t, svc, 5*time.Second, "reachable", func(ov OverviewView) bool { return ov.Server.Reachable })
+	if ov.Server.NotSetUp || ov.Stats.OpenIssues == 0 {
+		t.Errorf("server = %+v, %d open issues; want it working with its issue", ov.Server, ov.Stats.OpenIssues)
+	}
+}
+
+func TestDoctorRunTurnsThisComputerOn(t *testing.T) {
+	inst := supervisortest.Start(t, supervisortest.Sleeper)
+	conf := filepath.Join(t.TempDir(), "supervisord.conf")
+	d, rt, _ := doctorOn(t, remoteOnly(conf))
+	if v := d.Run(); v.Situation != "noconf" || !rt.Settings().RemoteOnly {
+		t.Fatalf("before: %s, remote only %v", v.Situation, rt.Settings().RemoteOnly)
+	}
+	b, err := os.ReadFile(confOf(inst))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(conf, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if v := d.Run(); v.Situation != "ready" && v.Situation != "notwritable" {
+		t.Fatalf("situation = %s", v.Situation)
+	}
+	if sv := rt.Overview().Server; !sv.Reachable || sv.NotSetUp || rt.Settings().RemoteOnly {
+		t.Errorf("server = %+v, remote only %v; want this computer on", sv, rt.Settings().RemoteOnly)
+	}
+}
