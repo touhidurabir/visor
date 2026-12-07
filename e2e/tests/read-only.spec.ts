@@ -51,15 +51,24 @@ test.describe('a read-only config folder', () => {
     await expect(page.getByText(new RegExp(`Read-only: ${dir}.*\\.`)).last()).toBeVisible()
   })
 
-  test('Doctor gives the Linux fix: let the supervisor group write the folder', async ({ page }) => {
+  test('Doctor: your own supervisord gets a folder of its own; the system’s gets the group steps', async ({ page }) => {
     await page.goto(visor!.url + '/#/doctor')
     await expect(page.getByRole('heading', { level: 1, name: 'Visor can watch, but not edit' })).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByRole('heading', { name: 'To add and edit configs, let a group you’re in write the folder' })).toBeVisible()
-    // Not in the group yet (the server build's facts): join it, let it write, log in again.
-    const steps = page.getByTestId('folder-fix').getByRole('listitem')
-    await expect(steps).toHaveCount(3)
-    await expect(steps.nth(0).locator('code')).toHaveText(/^sudo groupadd -f supervisor && sudo usermod -aG supervisor \S+$/)
-    await expect(steps.nth(1).locator('code')).toHaveText(`sudo chgrp supervisor ${dir} && sudo chmod g+w ${dir}`)
-    await expect(steps.nth(2)).toContainText('Log out and back in')
+    await expect(page.getByRole('button', { name: 'Make it mine' })).toBeVisible()
+
+    // The system's, on a computer without pkexec: let a group write it.
+    const system = await startVisor('readonly-system', 8809, conf, true, 'linux', false, { VISOR_TEST_PREFIX: path.dirname(conf), VISOR_TEST_INSTALLED: '1', VISOR_TEST_ADMIN: 'none' })
+    try {
+      await page.goto(system.url + '/#/doctor')
+      await expect(page.getByRole('heading', { name: 'To add and edit configs, let a group you’re in write the folder' })).toBeVisible({ timeout: 15_000 })
+      // Not in the group yet (the server build's facts): join it, let it write, log in again.
+      const steps = page.getByTestId('folder-fix').getByRole('listitem')
+      await expect(steps).toHaveCount(3)
+      await expect(steps.nth(0).locator('code')).toHaveText(/^sudo groupadd -f supervisor && sudo usermod -aG supervisor \S+$/)
+      await expect(steps.nth(1).locator('code')).toHaveText(`sudo chgrp supervisor ${dir} && sudo chmod g+w ${dir}`)
+      await expect(steps.nth(2)).toContainText('Log out and back in')
+    } finally {
+      await system.stop()
+    }
   })
 })
