@@ -209,3 +209,50 @@ func TestDoctorRunTurnsThisComputerOn(t *testing.T) {
 		t.Errorf("server = %+v, remote only %v; want this computer on", sv, rt.Settings().RemoteOnly)
 	}
 }
+
+// The Settings or MCP page may save while Visor asks supervisord: turning
+// this computer on changes that one setting in the file, and puts back no
+// older MCP access.
+func TestRemoteOnlyTurningOffKeepsWhatWasSavedMeanwhile(t *testing.T) {
+	inst := supervisortest.Start(t, supervisortest.Sleeper)
+	stateDir := t.TempDir()
+	start := remoteOnly(confOf(inst))
+	start.MCP.Enabled = true
+	newer := start
+	newer.MCP.Enabled = false // saved after the Runtime took its copy
+	if err := settings.Save(stateDir, newer); err != nil {
+		t.Fatal(err)
+	}
+	newRuntimeWith(t, RuntimeOptions{StateDir: stateDir, Settings: start})
+	if saved, err := settings.Load(stateDir); err != nil || saved.RemoteOnly || saved.MCP.Enabled {
+		t.Errorf("saved: remote only %v, MCP on %v, %v; want both off", saved.RemoteOnly, saved.MCP.Enabled, err)
+	}
+}
+
+// Only first-run setup may put this computer aside: later it would silence
+// someone who uses its supervisord.
+func TestFinishRemoteOnlyDuringSetup(t *testing.T) {
+	start := firstRun(deadConf(t))
+	start.Onboarded = true
+	d, rt, _ := doctorOn(t, start)
+	waitOverview(t, NewServerService(rt), 5*time.Second, "an open issue", func(ov OverviewView) bool { return ov.Stats.OpenIssues == 1 })
+	if err := d.FinishRemote(); err != nil {
+		t.Fatal(err)
+	}
+	if ov := rt.Overview(); rt.Settings().RemoteOnly || ov.Server.NotSetUp || ov.Stats.OpenIssues != 1 {
+		t.Errorf("remote only %v, server %+v, %d open issues; want nothing changed", rt.Settings().RemoteOnly, ov.Server, ov.Stats.OpenIssues)
+	}
+}
+
+// A notification only navigates: its route can't carry a server to connect to.
+func TestNotificationRouteHasNoQuery(t *testing.T) {
+	for route, want := range map[string]string{
+		"#/s/s0123456789/issues":         "#/s/s0123456789/issues",
+		"#/servers?connect=s0123456789":  "",
+		"https://example.com/#/settings": "",
+	} {
+		if got := routeOf(map[string]any{"route": route}); got != want {
+			t.Errorf("routeOf(%q) = %q, want %q", route, got, want)
+		}
+	}
+}

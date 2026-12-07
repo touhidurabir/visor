@@ -109,7 +109,7 @@ func unavailableReason(server bool, os platform.OS) error {
 // routeOf is the route a clicked notification opens ("" for this
 // computer's Issues), from the data it was sent with.
 func routeOf(info map[string]any) string {
-	if s, ok := info["route"].(string); ok && strings.HasPrefix(s, "#/") {
+	if s, ok := info["route"].(string); ok && strings.HasPrefix(s, "#/") && !strings.Contains(s, "?") { // a query can ask to connect
 		return s
 	}
 	return ""

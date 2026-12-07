@@ -171,11 +171,15 @@ func (s *SettingsService) FinishSetup(notify bool) (SettingsView, error) {
 
 // FinishRemote records that first-run setup is done with remote servers
 // only, and clears what Visor had already raised about this computer's
-// supervisord. One that answers stays in use (Runtime.connect).
+// supervisord. One that answers stays in use (Runtime.connect). Once setup
+// is done it does nothing: it would silence a supervisord that is in use.
 func (s *SettingsService) FinishRemote() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := s.rt.Settings()
+	if next.Onboarded {
+		return nil
+	}
 	next.Onboarded, next.RemoteOnly = true, true
 	if _, err := s.saveAndTell(next); err != nil {
 		return err
