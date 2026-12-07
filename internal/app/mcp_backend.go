@@ -36,7 +36,7 @@ func (b *mcpBackend) Target(_ context.Context, m mcp.Machine) (mcp.Target, error
 			}
 			return o.Doctor.diagnose(), nil
 		}
-		return &tabTarget{t: o.Hub.Local(), name: m.Name, diagnose: diag, env: env}, nil
+		return &tabTarget{t: o.Hub.Local().quiet(), name: m.Name, diagnose: diag, env: env}, nil
 	}
 	b.s.openMu.Lock() // one opens it; parallel calls (Claude Code reads in parallel) wait for that
 	defer b.s.openMu.Unlock()
@@ -60,7 +60,7 @@ func (b *mcpBackend) Target(_ context.Context, m mcp.Machine) (mcp.Target, error
 		}
 		return o.Remote.Recheck(m.ID)
 	}
-	return &tabTarget{t: t, name: m.Name, diagnose: diag, env: env}, nil
+	return &tabTarget{t: t.quiet(), name: m.Name, diagnose: diag, env: env}, nil
 }
 
 // waitFirstPoll waits until a tab just opened has heard from supervisord

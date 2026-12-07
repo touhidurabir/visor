@@ -74,10 +74,13 @@ type Probe struct {
 	Resolve         func() (config.Discovery, []string, error)
 	Ping            func(config.Discovery) (processes int, err error)
 	Writable        func(dir string) bool
-	Exists          func(dir string) bool
-	Inventory       func(config.Discovery) (configs int, err error)
-	Override        func() (path string, ok bool)
-	BundleMoved     func() bool
+	// Asks: a folder this user can't write is fine, because the system asks
+	// for a password on each save.
+	Asks        func(dir string) bool
+	Exists      func(dir string) bool
+	Inventory   func(config.Discovery) (configs int, err error)
+	Override    func() (path string, ok bool)
+	BundleMoved func() bool
 }
 
 const waitDetail = "Waiting for the step above"
@@ -203,6 +206,8 @@ func Run(p Probe) Report {
 		r.IncludeMissing = true
 		set(3, Bad, dir+" doesn't exist yet")
 		fail(NotWritable)
+	case !p.Writable(dir) && p.Asks != nil && p.Asks(dir):
+		set(3, OK, dir+". Visor asks for an administrator when you save")
 	case !p.Writable(dir):
 		set(3, Bad, dir+" isn't writable for you")
 		fail(NotWritable)

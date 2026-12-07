@@ -158,6 +158,7 @@ async function runFix(plan = offer.value) {
   if (plan) await fixer.run(plan).catch((e) => showToast(describeError(e), 'error'))
 }
 async function retry() {
+  if (failure.value?.Action === 'terminal') return run() // look at what they did by hand
   checking.value = true
   try {
     await fixer.again()
@@ -175,6 +176,13 @@ async function stopLeft() {
     showToast(describeError(e), 'error')
   } finally {
     stopping.value = false
+  }
+}
+async function openTerminal() {
+  try {
+    await DoctorService.OpenTerminal(offer.value?.Key ?? '')
+  } catch (e) {
+    showToast(describeError(e), 'error')
   }
 }
 async function openGuide(name: string) {
@@ -309,9 +317,10 @@ function openSettings() {
             v-else-if="failure"
             :failure="failure"
             :busy="checking"
-            :retry="situation === 'down' ? 'Start again' : 'Try again'"
+            :retry="failure.Action === 'terminal' ? 'Check again' : situation === 'down' ? 'Start again' : 'Try again'"
             @retry="retry"
             @open="openConfig"
+            @terminal="openTerminal"
           />
           <section v-else-if="guide && /^homebrew(-intel)?$/.test(guide.ID)" class="card fix" aria-labelledby="homebrew-guide">
             <h2 id="homebrew-guide" class="sec">Get Homebrew</h2>
@@ -506,7 +515,7 @@ function openSettings() {
             <!-- Can't edit configs -->
             <template v-if="situation === 'notwritable'">
               <!-- Linux: a group you're in writes the folder root owns, step by step. -->
-              <template v-if="linux?.WritableFix?.length">
+              <template v-if="linux?.WritableFix?.length && !offer">
                 <h2 class="sec">To add and edit configs, let a group you’re in write the folder</h2>
                 <ol class="fix-steps" data-testid="folder-fix">
                   <li v-for="(st, i) in linux.WritableFix" :key="i">

@@ -11,7 +11,7 @@ import { showToast } from '../lib/toast'
 import CommandBlock from './CommandBlock.vue'
 
 const props = defineProps<{ failure: Explanation; busy?: boolean; retry?: string }>()
-const emit = defineEmits<{ retry: []; open: [path: string] }>()
+const emit = defineEmits<{ retry: []; open: [path: string]; terminal: [] }>()
 const file = computed(() => (props.failure.Action === 'open-config' ? props.failure.Arg : ''))
 const copied = ref(false)
 
@@ -37,10 +37,11 @@ async function copy() {
     </dl>
     <div class="actions">
       <button v-if="file" type="button" class="btn primary lg" @click="emit('open', file)">Open {{ file.split('/').pop() }}</button>
-      <button type="button" :class="['btn', { 'primary lg': !file }]" :disabled="busy" @click="emit('retry')">{{ busy ? 'Checking…' : (retry ?? 'Try again') }}</button>
+      <button v-if="failure.Action === 'terminal'" type="button" class="btn primary lg" @click="emit('terminal')">Open a terminal</button>
+      <button type="button" :class="['btn', { 'primary lg': !file && failure.Action !== 'terminal' }]" :disabled="busy" @click="emit('retry')">{{ busy ? 'Checking…' : (retry ?? 'Try again') }}</button>
       <button type="button" class="btn" @click="copy">{{ copied ? 'Copied' : 'Copy details' }}</button>
     </div>
-    <details v-if="failure.Commands" class="more">
+    <details v-if="failure.Commands" class="more" :open="failure.Action === 'terminal' || !!failure.Commands.match(/universe/)">
       <summary>Do it yourself in {{ isMac() ? 'Terminal' : 'a terminal' }}</summary>
       <CommandBlock :text="failure.Commands" />
     </details>

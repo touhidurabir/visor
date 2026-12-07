@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/touhidurabir/visor/internal/admin"
 	"github.com/touhidurabir/visor/internal/doctor"
@@ -29,6 +30,17 @@ func testFixHost(h fixHost) fixHost {
 	h.admin = admin.StandIn(os.Getenv("VISOR_TEST_ADMIN"))
 	h.root = os.Getuid()
 	h.systemJob = func(context.Context, int) string { return os.Getenv("VISOR_TEST_JOB") }
+	// On Linux, VISOR_TEST_PREFIX is the folder that stands for the system.
+	system := os.Getenv("VISOR_TEST_PREFIX")
+	h.unitKnown = func(context.Context, string) bool { return system != "" }
+	h.journal = func(context.Context, string) string { return "" }
+	h.canAsk = func() bool { return system != "" && os.Getenv("VISOR_TEST_ADMIN") != "none" }
+	h.rootOnly = func(path string) error {
+		if system != "" && strings.HasPrefix(path, system) {
+			return nil
+		}
+		return admin.ErrUnsafePath
+	}
 	return h
 }
 
@@ -36,6 +48,9 @@ func testFixHost(h fixHost) fixHost {
 // stand-in Homebrew, only there.
 func testFind(real func() (string, string, error)) func() (string, string, error) {
 	prefix := os.Getenv("VISOR_TEST_BREW")
+	if p := os.Getenv("VISOR_TEST_PREFIX"); p != "" && os.Getenv("VISOR_TEST_INSTALLED") == "" {
+		prefix = p
+	}
 	if prefix == "" {
 		return real
 	}

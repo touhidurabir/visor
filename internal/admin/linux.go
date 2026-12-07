@@ -26,7 +26,7 @@ func frame(o Op) []byte {
 	for i, f := range o.files {
 		// '_' isn't a base64 character, so no line of the content can end it.
 		fmt.Fprintf(&b, "file%d() { base64 -d <<'VISOR_%d'\n", i, i)
-		s := base64.StdEncoding.EncodeToString(f)
+		s := encode(f)
 		for len(s) > 76 {
 			b.WriteString(s[:76] + "\n")
 			s = s[76:]
@@ -39,6 +39,8 @@ func frame(o Op) []byte {
 	}
 	return []byte(b.String() + "\n" + wrap(o.body))
 }
+
+func encode(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
 
 var (
 	confForm = regexp.MustCompile(`^/[A-Za-z0-9_./-]+$`)

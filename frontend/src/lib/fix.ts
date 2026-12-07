@@ -31,13 +31,12 @@ export function advance(s: RunState, p: Progress): RunState {
   return { states, lines }
 }
 
-const here = (mac: boolean) => (mac ? 'your Mac' : 'your computer')
-
 /** The headline and lede while a fix runs. */
 export function runningCopy(id: string, mac: boolean): { headline: string; lede: string } {
   switch (id) {
     case 'setup':
-      return { headline: 'Setting up supervisord', lede: `You can keep using ${here(mac)}. This finishes even if you close the window.` }
+      if (!mac) return { headline: 'Setting up supervisord', lede: 'Don’t turn the computer off while it installs.' }
+      return { headline: 'Setting up supervisord', lede: 'You can keep using your Mac. This finishes even if you close the window.' }
     case 'folder':
       return { headline: 'Creating the folder', lede: 'This takes a moment.' }
     case 'own-folder':
@@ -63,7 +62,8 @@ export function failureIntro(v: DoctorView | null): { headline: string; lede: st
 }
 
 /** What a step that runs as the administrator is waiting for. */
-export function askingNote(mac: boolean): string {
+export function askingNote(mac: boolean, id = ''): string {
+  if (id === 'setup') return 'Your system asks for your password. An install can’t be cancelled halfway: that could break other software.'
   return `${mac ? 'macOS' : 'Your system'} asks for an administrator’s password. After that Visor can’t stop this step, and it may take a while: your programs get time to stop.`
 }
 

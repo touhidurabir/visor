@@ -5,6 +5,7 @@ import (
 	"os/user"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/godbus/dbus/v5"
 
@@ -38,6 +39,7 @@ type hostFacts struct {
 	TrayHost bool   // a StatusNotifier host is on the session bus
 	Desktop  string // $XDG_CURRENT_DESKTOP
 	AppImage string // $APPIMAGE
+	System   string // UI tests: the folder that stands for /etc
 	// InGroup says whether the user is in group (in /etc/group), and
 	// whether this session already has it.
 	InGroup func(group string) (member, active bool)
@@ -95,7 +97,7 @@ func linuxAdvice(h hostFacts, r doctor.Report, d config.Discovery, userName stri
 	pk := doctor.PackagesFor(h.Distro.Family)
 	a := &LinuxAdvice{
 		Distro: h.Distro.Name, Family: string(h.Distro.Family), Install: pk.Install, Service: pk.Service,
-		SystemService: doctor.SystemConfig(d.ConfigPath),
+		SystemService: doctor.SystemConfig(d.ConfigPath) || h.System != "" && strings.HasPrefix(d.ConfigPath, h.System),
 		Warnings:      doctor.LinuxWarnings(h.TrayHost, h.Desktop, h.AppImage, pk),
 	}
 	switch r.Situation {

@@ -16,6 +16,11 @@ export enum Action {
      * Arg is the file, opened in Visor's editor
      */
     OpenConfig = "open-config",
+
+    /**
+     * open a terminal that shows Commands
+     */
+    Terminal = "terminal",
 };
 
 /**

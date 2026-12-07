@@ -513,6 +513,7 @@ const resultTitle = computed(() => (result.value?.res.Errors?.length ? `${result
         {{ saveStats.removed === 1 ? 'line' : 'lines' }} removed.
       </p>
       <DiffView :lines="saveDiff" label="Changes to be saved" />
+      <p v-if="file?.Admin" class="asks">This file belongs to the administrator, so your system asks for your password. The window says /bin/sh: that’s Visor.</p>
       <p class="muted">
         Visor saves a backup first, then applies this file only. Programs whose settings changed restart; everything else keeps running.
       </p>
@@ -551,6 +552,7 @@ const resultTitle = computed(() => (result.value?.res.Errors?.length ? `${result
 </template>
 
 <style scoped>
+.asks { margin: 10px 0 0; color: var(--text-muted); font-size: 12.5px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: start; }
 .col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .col + .col { gap: 16px; }

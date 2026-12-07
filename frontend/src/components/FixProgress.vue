@@ -43,7 +43,7 @@ function cancel() {
     </ol>
     <span class="sr-only" role="status" aria-live="polite">{{ said }}</span>
     <pre v-if="fix.lines.length" ref="out" class="out" tabindex="0" aria-label="Output">{{ fix.lines.join('\n') }}</pre>
-    <p v-if="asAdmin" class="text-p">{{ askingNote(isMac()) }}</p>
+    <p v-if="asAdmin" class="text-p">{{ askingNote(isMac(), fix.plan.ID) }}</p>
     <div v-else class="actions">
       <button type="button" class="btn" :disabled="cancelling" @click="cancel">{{ cancelling ? 'Stopping…' : 'Cancel' }}</button>
     </div>

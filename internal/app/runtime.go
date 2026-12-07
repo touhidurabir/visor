@@ -163,6 +163,9 @@ const reconnectWait = 5 * time.Second
 type Runtime struct {
 	opts  RuntimeOptions
 	watch *watchStore
+	// saver saves configs only the administrator can write, for Visor's own
+	// window (nil for a server's tab).
+	saver *adminSaver
 
 	life    sync.Mutex
 	started bool
@@ -248,8 +251,13 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	if o.Interval > 0 {
 		prefs.PollInterval = o.Interval
 	}
+	var saver *adminSaver
+	if o.Remote == nil {
+		saver = realAdminSaver()
+	}
 	return &Runtime{
-		opts: o, prefs: prefs, watch: newWatchStore(o.StateDir), ctx: context.Background(),
+		saver: saver,
+		opts:  o, prefs: prefs, watch: newWatchStore(o.StateDir), ctx: context.Background(),
 		limiter: notify.NewLimiter(notifyWindow), sendWait: stopSendWait,
 		inbox: notify.OpenInbox(o.StateDir, time.Now),
 		usage: usage.NewHistory(usagePoints),

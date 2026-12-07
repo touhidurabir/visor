@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -544,6 +545,8 @@ func worked(id fix.ID, v DoctorView) bool {
 		return v.Situation == string(doctor.Denied)
 	case fix.Takeover, fix.OpenSocket:
 		return answers(v)
+	case fix.Setup:
+		return answers(v) || v.Situation == string(doctor.Auth)
 	}
 	return v.Situation != string(doctor.Down) && v.Situation != string(doctor.NoSup) && v.Situation != string(doctor.NoConf)
 }
@@ -629,6 +632,30 @@ func (s *DoctorService) StopLeft(key string) (DoctorView, error) {
 		return s.look().view, err
 	}
 	return s.look().view, nil
+}
+
+// OpenTerminal opens a terminal that shows the commands of the plan with
+// this key, for a desktop without a password window. Nothing is run in it.
+func (s *DoctorService) OpenTerminal(key string) error {
+	plans := s.look().view.Fixes
+	i := slices.IndexFunc(plans, func(p fix.Plan) bool { return p.Key == key })
+	if i < 0 || key == "" {
+		return ErrFixChanged
+	}
+	return s.terminal("Visor shows these commands here and doesn’t run them. Then go back to Visor and check again.\n\n" + plans[i].Commands)
+}
+
+// showInTerminal opens the desktop's terminal with text in it.
+func showInTerminal(text string) error {
+	cmd, ok := platform.TerminalCmd(exec.LookPath, text)
+	if !ok {
+		return errors.New("Visor found no terminal to open. Copy the commands and open one yourself") //nolint:staticcheck // shown as a sentence
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }
 
 // OpenGuide opens what a guide's button is for: Homebrew's page, or Apple's

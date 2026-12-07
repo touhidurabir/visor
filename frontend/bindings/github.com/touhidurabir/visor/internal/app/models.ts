@@ -356,13 +356,15 @@ export interface ExplainView {
 /**
  * FileView is a config file as read from disk. Hash identifies this
  * content: Save refuses to write when the file no longer has it.
- * Writable is false when Visor may not replace the file.
+ * Writable is false when Visor may not replace the file. Admin: it may, and
+ * the system asks for a password.
  */
 export interface FileView {
     "Path": string;
     "Content": string;
     "Hash": string;
     "Writable": boolean;
+    "Admin": boolean;
 }
 
 /**
@@ -373,6 +375,11 @@ export interface FileView {
 export interface FolderView {
     "Dir": string;
     "Writable": boolean;
+
+    /**
+     * writable, and the system asks for a password each time
+     */
+    "Admin": boolean;
     "Missing": boolean;
     "Owner": string;
 

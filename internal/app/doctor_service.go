@@ -81,6 +81,7 @@ type DoctorService struct {
 	host      func() hostFacts // the Linux facts behind LinuxAdvice
 	emit      func(name string, data any)
 	openURL   func(string) error
+	terminal  func(text string) error
 
 	mu      sync.Mutex
 	running *fixRun     // the fix that runs now, nil when none does
@@ -97,6 +98,7 @@ func NewDoctorService(rt *Runtime, s *SettingsService, login *LoginItemService) 
 		host:      realHostFacts,
 		emit:      WailsEmit,
 		openURL:   openInBrowser,
+		terminal:  showInTerminal,
 	}
 }
 
@@ -167,6 +169,7 @@ func (s *DoctorService) check() checked {
 			return doctor.Ping(pingTimeout)(d)
 		},
 		Writable: platform.DirWritable,
+		Asks:     func(dir string) bool { return s.fixes.canAsk() && s.fixes.rootOnly(dir) == nil },
 		Exists: func(dir string) bool {
 			fi, err := os.Stat(dir)
 			return err == nil && fi.IsDir()

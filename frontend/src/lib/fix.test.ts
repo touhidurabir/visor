@@ -38,7 +38,8 @@ describe('words', () => {
   })
   it('says what it works on', () => {
     expect(runningCopy('setup', true)).toEqual({ headline: 'Setting up supervisord', lede: 'You can keep using your Mac. This finishes even if you close the window.' })
-    expect(runningCopy('setup', false).lede).toMatch(/your computer/)
+    expect(runningCopy('setup', false).lede).toBe('Don’t turn the computer off while it installs.')
+    expect(askingNote(false, 'setup')).toMatch(/can’t be cancelled halfway/)
     expect(runningCopy('start', true).headline).toBe('Starting supervisord')
     expect(runningCopy('takeover', true).headline).toBe('Running supervisord as you')
     expect(askingNote(true)).toMatch(/^macOS asks for an administrator’s password/)

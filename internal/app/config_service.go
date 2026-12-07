@@ -42,6 +42,17 @@ const maxBackupsListed = 50
 // time, together with ServerService's (Runtime.applyMu).
 type ConfigService struct {
 	rt *Runtime
+	// asks: this service is Visor's own window's, so it may ask for the
+	// administrator to save what this user can't write (admin_save.go).
+	asks bool
+}
+
+// disk is where this service writes.
+func (s *ConfigService) disk() apply.Disk {
+	if s.asks {
+		return s.rt.uiDisk()
+	}
+	return s.rt.disk()
 }
 
 // NewConfigService returns a service backed by rt.
@@ -51,10 +62,11 @@ func NewConfigService(rt *Runtime) *ConfigService {
 
 // FileView is a config file as read from disk. Hash identifies this
 // content: Save refuses to write when the file no longer has it.
-// Writable is false when Visor may not replace the file.
+// Writable is false when Visor may not replace the file. Admin: it may, and
+// the system asks for a password.
 type FileView struct {
 	Path, Content, Hash string
-	Writable            bool
+	Writable, Admin     bool
 }
 
 // LoadedDiffView holds the two texts to compare for "changed on disk vs.
@@ -97,7 +109,8 @@ func (s *ConfigService) Read(path string) (FileView, error) {
 	}
 	return FileView{
 		Path: path, Content: string(data), Hash: apply.Hash(data),
-		Writable: s.rt.CheckConfigWrite() == nil && s.rt.disk().CheckWritable(path) == nil,
+		Writable: s.rt.CheckConfigWrite() == nil && s.disk().CheckWritable(path) == nil,
+		Admin:    asksFor(s.disk(), path),
 	}, nil
 }
 
@@ -194,7 +207,12 @@ func (s *ConfigService) save(path, content, hash string) (ApplyResultView, error
 	if err != nil {
 		return ApplyResultView{}, fmt.Errorf("read %s: %w", path, err)
 	}
-	b, d := s.rt.backups(), s.rt.disk()
+	b, d := s.rt.backups(), s.disk()
+	if asksFor(d, path) {
+		if err := s.rt.saver.checkFirst(s.rt.confPath(), map[string][]byte{path: some([]byte(content))}); err != nil {
+			return ApplyResultView{}, err
+		}
+	}
 	bk, err := apply.Write(d, path, []byte(content), hash, b)
 	if err != nil {
 		return ApplyResultView{}, err
@@ -360,7 +378,7 @@ func (s *ConfigService) Restore(path, backupID string) (ApplyResultView, error) 
 // back, newest first (at most 20), with the backup Restore brings each back
 // from. Files outside the current include setting are left out.
 func (s *ConfigService) RemovedFiles() ([]RemovedView, error) {
-	list, err := s.rt.backups().Removed(s.rt.disk())
+	list, err := s.rt.backups().Removed(s.disk())
 	if err != nil {
 		return nil, err
 	}
@@ -392,7 +410,12 @@ func (s *ConfigService) create(path, content string, perm fs.FileMode) (ApplyRes
 	if cs := s.Validate(filepath.Base(path), content, ""); validate.HasErrors(cs) {
 		return ApplyResultView{}, invalidError(cs)
 	}
-	d := s.rt.disk()
+	d := s.disk()
+	if asksFor(d, path) {
+		if err := s.rt.saver.checkFirst(s.rt.confPath(), map[string][]byte{path: some([]byte(content))}); err != nil {
+			return ApplyResultView{}, err
+		}
+	}
 	if err := apply.Create(d, path, []byte(content), perm); err != nil {
 		return ApplyResultView{}, err
 	}
@@ -441,6 +464,7 @@ func (s *ConfigService) IncludeDir() string {
 type FolderView struct {
 	Dir      string
 	Writable bool
+	Admin    bool // writable, and the system asks for a password each time
 	Missing  bool
 	Owner    string
 	// Remote: the folder is on a server; User is who Visor's helper runs as
@@ -456,7 +480,11 @@ type FolderView struct {
 func (s *ConfigService) Folder() FolderView {
 	dir, _ := s.rt.newFileHome()
 	if !s.rt.Remote() {
-		return folderView(dir, os.Stat, platform.DirWritable, ownerName)
+		v := folderView(dir, os.Stat, platform.DirWritable, ownerName)
+		if !v.Writable && !v.Missing && s.asks && s.rt.saver.may(filepath.Join(dir, "x")) {
+			v.Writable, v.Admin = true, true
+		}
+		return v
 	}
 	f, h := s.rt.serverFS()
 	v := folderView(dir, f.Stat, f.FolderWritable, ownerName)
@@ -555,13 +583,18 @@ func (s *ConfigService) createNamed(fileName, content string, perm fs.FileMode) 
 	if err := s.rt.checkNotMain(path); err != nil {
 		return ApplyResultView{}, err
 	}
-	if there, _ := s.rt.disk().Exists(path); there {
+	if there, _ := s.disk().Exists(path); there {
 		return ApplyResultView{}, fmt.Errorf("%s already exists in %s. Choose another file name: %w", fileName, dir, apply.ErrExists)
 	}
+	was := s.rt.watch.watched(path)
 	if err := s.rt.watch.set(path, true); err != nil {
 		return ApplyResultView{}, err
 	}
-	return s.create(path, content, perm)
+	res, err := s.create(path, content, perm)
+	if there, _ := s.disk().Exists(path); err != nil && !there && !was {
+		_ = s.rt.watch.set(path, false) // nothing was written after all
+	}
+	return res, err
 }
 
 // CopyDraftView is a new config drafted from an existing one: its file name

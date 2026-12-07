@@ -28,7 +28,7 @@ func adminReason(f Failure) (Explanation, bool) {
 		return Explanation{Title: "Nothing was changed", What: "The password wasn’t accepted, so Visor didn’t do anything.", Why: needs, Do: ask, Commands: f.Commands}, true
 	case errors.Is(f.Err, admin.ErrNoWindow):
 		return Explanation{Title: "There is no password window here", What: "Your desktop has no password window that Visor can ask with, so nothing was changed.",
-			Why: needs, Do: "Run the commands below in a terminal, then check again.", Commands: f.Commands}, true
+			Why: needs, Do: "Run the commands in a terminal, then check again.", Action: Terminal, Commands: f.Commands}, true
 	case errors.Is(f.Err, admin.ErrBrokenOff):
 		return Explanation{Title: "It stopped before it was done", What: "The administrator’s part started, and Visor can’t tell how far it got.",
 			Why: "The system ended it, or its window went away.", Do: "Check again to see how things are now."}, true

@@ -42,6 +42,7 @@ type Action string
 const (
 	Retry      Action = "retry"
 	OpenConfig Action = "open-config" // Arg is the file, opened in Visor's editor
+	Terminal   Action = "terminal"    // open a terminal that shows Commands
 )
 
 // Explanation says why a fix failed. Details is the full output.

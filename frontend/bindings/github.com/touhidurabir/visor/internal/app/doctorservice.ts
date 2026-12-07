@@ -60,6 +60,14 @@ export function OpenGuide(name: string): $CancellablePromise<void> {
 }
 
 /**
+ * OpenTerminal opens a terminal that shows the commands of the plan with
+ * this key, for a desktop without a password window. Nothing is run in it.
+ */
+export function OpenTerminal(key: string): $CancellablePromise<void> {
+    return $Call.ByID(22796954, key);
+}
+
+/**
  * Run runs the checks now. When Visor is used with remote servers only and
  * supervisord turns out to answer, this computer is in use from now on.
  */

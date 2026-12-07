@@ -502,3 +502,38 @@ func TestQuitGuardAsksWhileAFixRuns(t *testing.T) {
 		t.Errorf("Quit anyway: %d quits", quits)
 	}
 }
+
+func TestOpenTerminalNeedsAPlan(t *testing.T) {
+	conf, _ := downConf(t)
+	d, _, _ := newDoctor(t, conf, "", nil)
+	var shown []string
+	d.terminal = func(s string) error { shown = append(shown, s); return nil }
+	for _, key := range []string{"", "rm -rf /"} {
+		if err := d.OpenTerminal(key); !errors.Is(err, ErrFixChanged) {
+			t.Errorf("%q: %v", key, err)
+		}
+	}
+	p := onlyFix(t, d.Run())
+	if err := d.OpenTerminal(p.Key); err != nil || len(shown) != 1 || !strings.Contains(shown[0], p.Commands) {
+		t.Errorf("%v %q", err, shown)
+	}
+}
+
+// A folder of root's is fine when the system can ask on each save.
+func TestProtectedFolderIsReadyWhereVisorCanAsk(t *testing.T) {
+	i := supervisortest.Start(t)
+	dir := filepath.Join(i.Dir(), "conf.d")
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	d, _, _ := newDoctor(t, i.ConfigPath(), "", nil)
+	d.fixes.canAsk = func() bool { return true }
+	if v := d.Run(); v.Situation != string(doctor.Ready) || !strings.Contains(v.Steps[3].Detail, "asks for an administrator when you save") {
+		t.Errorf("%s %+v", v.Situation, v.Steps[3])
+	}
+	d.fixes.rootOnly = func(string) error { return os.ErrPermission }
+	if v := d.Run(); v.Situation != string(doctor.NotWritable) {
+		t.Errorf("%s", v.Situation)
+	}
+}
