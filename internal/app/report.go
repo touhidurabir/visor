@@ -218,6 +218,7 @@ func probeServer(ctx context.Context, s settings.Server, sec remote.Secrets, sud
 	if inv, err := config.LoadInventory(d); err == nil {
 		f.Files = len(inv.Files)
 		for _, cf := range inv.Files {
+			f.IncludeFiles = append(f.IncludeFiles, cf.Path)
 			if cf.Err != nil && errors.Is(cf.Err, fs.ErrPermission) {
 				f.FilesUnreadable++
 			}

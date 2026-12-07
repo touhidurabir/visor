@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Status, Step } from '../../bindings/github.com/touhidurabir/visor/internal/doctor'
-import { chownCommand, installCommandsFor, lensText, mkdirCommand, offersServers, reportLens, reportLook, rootFixes, situationCopy, stepLook } from './doctor'
+import { installCommandsFor, lensText, mkdirCommand, offersServers, reportLens, reportLook, rootFixes, situationCopy, startTipsFor, stepLook } from './doctor'
 
 const step = (s: string): Step => ({ ID: '', Title: '', Detail: '', Status: s as Status })
 
@@ -43,16 +43,20 @@ describe('lensText', () => {
 
 describe('commands', () => {
   it('quotes a folder with spaces', () => {
-    expect(chownCommand('/opt/homebrew/etc/supervisor.d')).toBe('sudo chown -R $(whoami) /opt/homebrew/etc/supervisor.d')
-    expect(chownCommand('/Users/me/My Configs')).toBe("sudo chown -R $(whoami) '/Users/me/My Configs'")
-    expect(chownCommand('')).toBe('')
     expect(mkdirCommand('/Users/me/My Configs')).toBe("mkdir -p '/Users/me/My Configs'")
   })
   it('names the user in the socket fix', () => {
     const fixes = rootFixes('abir')
     expect(fixes).toHaveLength(3)
-    expect(fixes[1].commands[0]).toBe('chown=abir:staff')
-    expect(rootFixes('')[1].commands[0]).toBe('chown=you:staff')
+    expect(fixes[1].commands).toEqual(['chown=abir', 'chmod=0700'])
+    expect(rootFixes('')[1].commands[0]).toBe('chown=you')
+  })
+})
+
+describe('startTipsFor', () => {
+  it('never says to delete a socket: the one in use looks the same', () => {
+    for (const mac of [true, false]) expect(startTipsFor(mac).join(' ')).not.toMatch(/delete/i)
+    expect(startTipsFor(false).at(-1)).toMatch(/system’s supervisord/)
   })
 })
 

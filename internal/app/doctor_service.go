@@ -28,12 +28,15 @@ type DoctorView struct {
 	IncludeDir string
 	// IncludeMissing: IncludeDir doesn't exist yet.
 	IncludeMissing bool
-	Overridden     bool     // VISOR_CONFIG sets the config path
-	Looked         []string // where Visor looked for the config
-	Moved          bool     // false: running from the disk image or a quarantine copy
-	User           string   // this Mac's user, for the commands Doctor suggests
-	Onboarded      bool
-	Notify         bool // notifications are on (the Ready toggle starts from it)
+	// FolderCommand makes the config folder and its configs this user's
+	// (macOS; "" when that wouldn't be safe).
+	FolderCommand string
+	Overridden    bool     // VISOR_CONFIG sets the config path
+	Looked        []string // where Visor looked for the config
+	Moved         bool     // false: running from the disk image or a quarantine copy
+	User          string   // this Mac's user, for the commands Doctor suggests
+	Onboarded     bool
+	Notify        bool // notifications are on (the Ready toggle starts from it)
 	// StartCommand is the command that starts supervisord ("" when it isn't
 	// stopped, isn't installed, or has no socket to reach). CanStart: Visor
 	// runs it itself (Start supervisord); false for a config that keeps
@@ -163,6 +166,9 @@ func (s *DoctorService) check() (DoctorView, *doctor.StartPlan, string) {
 	if u, err := user.Current(); err == nil {
 		v.User = u.Username
 	}
+	if r.Situation == doctor.NotWritable && !r.IncludeMissing {
+		v.FolderCommand = folderCommand(found, r.IncludeDir)
+	}
 	var family platform.Family
 	if platform.Current() == platform.Linux && s.host != nil {
 		h := s.host()
@@ -186,6 +192,18 @@ func (s *DoctorService) check() (DoctorView, *doctor.StartPlan, string) {
 		return v, nil, found.LogFile
 	}
 	return v, &plan, found.LogFile
+}
+
+// folderCommand is the command that gives this user the include folder.
+func folderCommand(d config.Discovery, dir string) string {
+	var files []string
+	if inv, err := config.LoadInventory(d); err == nil {
+		for _, f := range inv.Files {
+			files = append(files, f.Path)
+		}
+	}
+	home, _ := os.UserHomeDir()
+	return doctor.FolderCommand(dir, d.ConfigPath, home, files)
 }
 
 // StartSupervisord starts a stopped supervisord as this user (never sudo)

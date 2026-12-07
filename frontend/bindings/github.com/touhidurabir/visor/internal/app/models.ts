@@ -184,6 +184,12 @@ export interface DoctorView {
     "IncludeMissing": boolean;
 
     /**
+     * FolderCommand makes the config folder and its configs this user's
+     * (macOS; "" when that wouldn't be safe).
+     */
+    "FolderCommand": string;
+
+    /**
      * VISOR_CONFIG sets the config path
      */
     "Overridden": boolean;

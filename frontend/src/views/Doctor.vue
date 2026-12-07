@@ -12,7 +12,7 @@ import { DoctorService, SettingsService, type DoctorView } from '../../bindings/
 import DoctorServers from '../components/DoctorServers.vue'
 import Lens from '../components/Lens.vue'
 import { copyText } from '../lib/clipboard'
-import { chownCommand, installCommandsFor, lensText, mkdirCommand, offersServers, rootFixes, situationCopy, startCommand, startTipsFor, stepLook } from '../lib/doctor'
+import { installCommandsFor, lensText, mkdirCommand, offersServers, rootFixes, situationCopy, startCommand, startTipsFor, stepLook } from '../lib/doctor'
 import { describeError } from '../lib/faults'
 import { loginLocked, useLaunchAtLogin } from '../lib/login-item'
 import { showToast } from '../lib/toast'
@@ -68,7 +68,7 @@ const fixes = computed(() => rootFixes(view.value?.User ?? ''))
 const folderFix = computed(() => {
   const dir = view.value?.IncludeDir ?? ''
   if (view.value?.IncludeMissing) return { label: 'Create the folder your programs go in', command: mkdirCommand(dir) }
-  return { label: 'To add and edit configs, make the folder yours', command: chownCommand(dir) }
+  return { label: 'To add and edit configs, make the folder yours', command: view.value?.FolderCommand ?? '' }
 })
 const showChooser = computed(() => situation.value === 'noconf' || (situation.value === 'nosup' && chooserOpen.value))
 

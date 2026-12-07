@@ -146,6 +146,7 @@ func ChownGroup(chown string) string {
 // FolderFacts are what the fix for a config folder root owns depends on.
 type FolderFacts struct {
 	Dir, User string
+	Conf      string // supervisord.conf: the fix never opens its own folder
 	// Group is the socket's group from chown= ("" when unset: the fix
 	// uses the supervisor group). Member: the user is in it (/etc/group);
 	// Active: this session has it.
@@ -160,6 +161,9 @@ type FolderFacts struct {
 func WritableFix(f FolderFacts) []FixStep {
 	if f.Dir == "" {
 		return nil
+	}
+	if !SafeFolder(f.Dir, f.Conf, "") {
+		return []FixStep{{Text: unsafeFolderText}}
 	}
 	group := f.Group
 	if group == "" || group == "root" {

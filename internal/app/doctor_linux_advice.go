@@ -108,7 +108,7 @@ func linuxAdvice(h hostFacts, r doctor.Report, d config.Discovery, userName stri
 		a.RootFix = &fix
 	case doctor.NotWritable:
 		if !r.IncludeMissing {
-			f := doctor.FolderFacts{Dir: r.IncludeDir, User: userName, Group: doctor.ChownGroup(d.SocketChown)}
+			f := doctor.FolderFacts{Dir: r.IncludeDir, Conf: d.ConfigPath, User: userName, Group: doctor.ChownGroup(d.SocketChown)}
 			group := f.Group
 			if group == "" || group == "root" {
 				group = "supervisor"

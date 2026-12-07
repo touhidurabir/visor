@@ -42,7 +42,9 @@ type RemoteFacts struct {
 	SocketMode   string // 0700
 	Service      string // systemd unit: supervisor (Debian) or supervisord
 
-	IncludeDir      string
+	IncludeDir string
+	// IncludeFiles are the configs found there, for a command that names them.
+	IncludeFiles    []string
 	Files           int
 	FilesUnreadable int
 	// IncludeChecked: the helper looked at IncludeDir. IncludeWritable:
@@ -244,28 +246,37 @@ func writeRow(f RemoteFacts) ReportRow {
 		row.Status, row.Detail = RowOK, who+" can add and change configs in "+f.IncludeDir+"."
 	default:
 		row.Status, row.Detail = RowWarning, who+" can't write "+f.IncludeDir+", so configs are read only. Processes and logs work as usual."
-		row.Fix = RemoteWriteFix(who, f.IncludeDir, f.IncludeGroup, f.Groups, f.Sudo)
+		row.Fix = RemoteWriteFix(who, f)
 	}
 	return row
 }
 
-// RemoteWriteFix is how to let user change configs in dir on a server: turn
-// on Use sudo, or let a group user is in write the folder (the folder's own
-// group unless that is root's, else supervisor).
-func RemoteWriteFix(user, dir, group string, groups []string, sudo bool) []FixStep {
-	if sudo {
+// RemoteWriteFix is how to let user change configs in the server's include
+// folder: turn on Use sudo, or let a group user is in write the folder and
+// the configs in it (the folder's own group unless that is root's, else
+// supervisor).
+func RemoteWriteFix(user string, f RemoteFacts) []FixStep {
+	if f.Sudo {
 		return []FixStep{{Text: "Even root can't write it: the folder may be on a read-only file system. Check it on the server."}}
 	}
+	if !SafeFolder(f.IncludeDir, f.ConfigPath, "") {
+		return []FixStep{{Text: "Turn on Use sudo in this server's settings."}, {Text: unsafeFolderText}}
+	}
+	group := f.IncludeGroup
 	if group == "" || group == "root" {
 		group = supervisorGroup
 	}
-	q := shellQuote(dir)
+	args, named := folderArgs(f.IncludeDir, f.IncludeFiles)
 	steps := []FixStep{{Text: "Turn on Use sudo in this server's settings, or let " + user + " write the folder through the " + group + " group:"}}
-	member := slices.Contains(groups, group)
+	member := slices.Contains(f.Groups, group)
 	if !member {
 		steps = append(steps, FixStep{Text: "Add " + user + " to the group (it's created if it isn't there).", Command: fmt.Sprintf("sudo groupadd -f %s && sudo usermod -aG %s %s", group, group, user)})
 	}
-	steps = append(steps, FixStep{Text: "Let the group write the folder and the configs in it.", Command: "sudo chgrp -R " + group + " " + q + " && sudo chmod -R g+w " + q})
+	text := "Let the group write the folder and the configs in it."
+	if !named {
+		text = "Let the group write the folder. Then do the same for the configs in it that " + user + " should change."
+	}
+	steps = append(steps, FixStep{Text: text, Command: "sudo chgrp -h " + group + " " + args + " && sudo chmod g+w " + args})
 	if !member {
 		steps = append(steps, FixStep{Text: "Then reconnect to the server, so the new group applies."})
 	}

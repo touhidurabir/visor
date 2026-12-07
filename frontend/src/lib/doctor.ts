@@ -72,7 +72,6 @@ export const startCommand = 'brew services start supervisor'
 export const startTips = [
   'A config mistake: supervisord names the file and line it can’t use, above.',
   'Another supervisord already uses the socket or port: stop that one, or check with Check again whether it’s the one you want.',
-  'A socket or pid file left from a crash: if nothing is running, delete the file the log names and start again.',
   'It was started with sudo before: see “supervisord runs as root?” below.',
 ]
 
@@ -80,14 +79,9 @@ export const startTips = [
 export function startTipsFor(mac: boolean): string[] {
   if (mac) return startTips
   return [
-    ...startTips.slice(0, 3),
+    ...startTips.slice(0, 2),
     'The system’s supervisord (sudo systemctl status supervisor or supervisord) already uses that socket: stop it, or point Visor at its config.',
   ]
-}
-
-/** The command that gives this user the config folder ("" when it isn't known). */
-export function chownCommand(dir: string): string {
-  return dir ? `sudo chown -R $(whoami) ${shellQuote(dir)}` : ''
 }
 
 /** The command that creates a config folder that isn't there yet. */
@@ -115,8 +109,8 @@ export function rootFixes(user: string): Fix[] {
     },
     {
       title: 'Open the socket to your user',
-      why: 'Keep supervisord as root but let your user use the socket. Add these lines under [unix_http_server] in supervisord.conf, then restart supervisord.',
-      commands: [`chown=${user || 'you'}:staff`, 'chmod=0770'],
+      why: 'Keep supervisord as root but let only your user use the socket. Add these lines under [unix_http_server] in supervisord.conf, then restart supervisord.',
+      commands: [`chown=${user || 'you'}`, 'chmod=0700'],
     },
     {
       title: 'Use a local port with a password',
