@@ -5,9 +5,8 @@ import AppShell from './components/AppShell.vue'
 import Doctor from './views/Doctor.vue'
 import { DoctorService } from '../bindings/github.com/touhidurabir/visor/internal/app'
 import { landing } from './lib/connection'
-import { errorMessage } from './lib/overview'
+import { errorMessage, useOverview } from './lib/overview'
 import { showToast } from './lib/toast'
-import { useOverview } from './lib/overview'
 import { loadSettings } from './lib/settings'
 import { currentTab, LOCAL } from './lib/tabs'
 
@@ -57,9 +56,10 @@ function openWhereNeeded() {
 
 // Going to Remote servers from first-run Doctor (its button, or Connect to a
 // Server… in a menu) finishes setup without this computer's supervisord. If
-// that can't be saved, the app still opens for this launch.
-watch([firstRun, () => route.name], async ([first, name]) => {
-  if (!first || leftSetup.value || name !== 'servers') return
+// that can't be saved, the app still opens for this launch. Past "Open
+// Settings" the sidebar leads there too, and only those (?connect) finish it.
+watch([firstRun, () => route.name, () => route.query.connect], async ([first, name, connect]) => {
+  if (!first || name !== 'servers' || (leftSetup.value && connect === undefined)) return
   try {
     await DoctorService.FinishRemote()
     firstRun.value = false

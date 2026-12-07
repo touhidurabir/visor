@@ -22,8 +22,10 @@ const (
 	RouteMain     = "#/"
 	RouteSettings = "#/settings"
 	RouteIssues   = "#/issues"
-	RouteServers  = "#/servers"
-	routeTray     = "#/tray"
+	// RouteServers is Remote servers, to connect: the empty connect says so
+	// to first-run setup, which it finishes (App.vue).
+	RouteServers = "#/servers?connect="
+	routeTray    = "#/tray"
 )
 
 // Popover size, in points.
@@ -557,7 +559,7 @@ func openDoctor(server bool, show func(route string), emit func(name string)) {
 		emit(menuDoctor)
 		return
 	}
-	show(routeDoc)
+	show(routeDoc + "?local=1") // this computer's, not the open server tab's report
 }
 
 // ConnectServer shows the main window on Remote servers, which connects to
@@ -573,7 +575,7 @@ func (s *ShellService) ConnectServer(id string) {
 func connectServer(id string, server bool, show func(route string), emit func(name string)) {
 	route := RouteServers
 	if settings.ValidServerID(id) {
-		route += "?connect=" + id
+		route += id
 	}
 	if server {
 		emit(strings.TrimPrefix(route, "#"))

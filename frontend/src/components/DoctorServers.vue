@@ -14,7 +14,7 @@ const saved = ref<number | null>(null)
 
 function toServers() {
   going.value = true // first launch: until setup is saved
-  void router.push('/servers')
+  void router.push('/servers?connect=')
 }
 </script>
 

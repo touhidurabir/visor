@@ -40,8 +40,8 @@ describe('menu bar choices', () => {
   it('goes to Remote servers to connect (the popover, in the server build), and nowhere else by path', () => {
     send('/servers?connect=abc')
     expect(push).toHaveBeenCalledWith('/servers?connect=abc')
-    send('/servers') // none saved yet
-    expect(push).toHaveBeenLastCalledWith('/servers')
+    send('/servers?connect=') // none saved yet
+    expect(push).toHaveBeenLastCalledWith('/servers?connect=')
     push.mockReset()
     send('/settings')
     send('/serversx')
@@ -61,7 +61,7 @@ describe('menu bar choices', () => {
 
   it('takes the popover’s Open Doctor to Doctor', () => {
     send('doctor')
-    expect(push).toHaveBeenCalledWith('/doctor')
+    expect(push).toHaveBeenCalledWith('/doctor?local=1')
     expect(takePendingMenu('doctor')).toBe(false)
   })
 

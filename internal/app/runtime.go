@@ -537,12 +537,15 @@ func (r *Runtime) connect() {
 			fail(d, err)
 			return
 		}
-		// It answers: this computer is in use from now on.
+		// It answers: this computer is in use from now on. mu is held while
+		// it is written, so a save from Settings starts from these settings
+		// and lands after them.
 		r.mu.Lock()
 		r.prefs.RemoteOnly = false
 		prefs = r.prefs
+		err = settings.Save(r.opts.StateDir, prefs)
 		r.mu.Unlock()
-		if err := settings.Save(r.opts.StateDir, prefs); err != nil {
+		if err != nil {
 			log.Printf("visor: %v", err) // the next launch asks again
 		}
 	}

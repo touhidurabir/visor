@@ -10,6 +10,7 @@ import { RemoteService } from '../../bindings/github.com/touhidurabir/visor/inte
 import type { Server } from '../../bindings/github.com/touhidurabir/visor/internal/settings/models'
 import { errorMessage } from '../lib/overview'
 import { serverAddress, tagOf } from '../lib/servers'
+import { isServerOpen } from '../lib/tabs'
 
 // address: also show who Visor connects as, and where.
 defineProps<{ address?: boolean }>()
@@ -41,7 +42,9 @@ onBeforeUnmount(off)
       <strong class="name">{{ s.name }}</strong>
       <span :class="['chip', tagOf(s.tag).cls]">{{ tagOf(s.tag).chip }}</span>
       <span class="addr">{{ address ? serverAddress(s) : '' }}</span>
-      <button type="button" class="btn sm" :aria-label="`Connect to ${s.name}`" @click="emit('connect', s.id)">Connect</button>
+      <button type="button" class="btn sm" :aria-label="isServerOpen(s.id) ? `Show ${s.name}` : `Connect to ${s.name}`" @click="emit('connect', s.id)">
+        {{ isServerOpen(s.id) ? 'Show' : 'Connect' }}
+      </button>
     </li>
   </ul>
 </template>

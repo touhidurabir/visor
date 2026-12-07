@@ -13,7 +13,7 @@ import { hereName, platform } from '../lib/platform'
       <h2 id="local-setup">{{ platform().local }} isn’t set up</h2>
       <span class="meta">You only need supervisord here to manage {{ hereName() }}’s own processes.</span>
     </div>
-    <RouterLink class="btn" to="/doctor">Set up {{ hereName() }}</RouterLink>
+    <RouterLink class="btn" to="/doctor?local=1">Set up {{ hereName() }}</RouterLink>
   </section>
 </template>
 

@@ -27,6 +27,11 @@ describe('tabGuard', () => {
     // Settings belongs to no tab.
     expect(tabGuard(route('settings'))).toBe(true)
   })
+  it('goes to this computer’s Doctor from a server tab when the link says so', () => {
+    setCurrentTab('sabc')
+    expect(tabGuard(route('doctor', {}, { query: { local: '1' } }))).toBe('/doctor')
+    expect(currentTab.value).toBe(LOCAL)
+  })
   it('takes the tab from a server route', () => {
     expect(tabGuard(route('server-issues', { server: 'sxyz' }))).toBe(true)
     expect(currentTab.value).toBe('sxyz')

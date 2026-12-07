@@ -89,8 +89,14 @@ export function tabGuard(to: RouteLocationNormalized): RouteLocationRaw | true {
     setCurrentTab(server)
     return true
   }
-  const cur = currentTab.value
   const name = String(to.name ?? '')
+  // /doctor?local=1 is about this computer, whichever tab is on screen (Set
+  // up this Mac, the popover).
+  if (name === 'doctor' && to.query.local) {
+    setCurrentTab(LOCAL)
+    return '/doctor'
+  }
+  const cur = currentTab.value
   if (cur !== LOCAL && SERVER_ROUTE[name]) {
     return { name: SERVER_ROUTE[name], params: { ...to.params, server: cur }, query: to.query, hash: to.hash }
   }

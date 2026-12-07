@@ -78,7 +78,7 @@ func TestAppMenuActionsRoute(t *testing.T) {
 		"Visor Help":      "open:https://github.com/touhidurabir/visor#readme",
 		"Report an Issue": "open:https://github.com/touhidurabir/visor/issues/new/choose",
 
-		"Connect to a Server…": "route:#/servers",
+		"Connect to a Server…": "route:#/servers?connect=",
 	}
 	doctor := 0
 	for _, sec := range appMenuSpec() {

@@ -36,6 +36,10 @@ test.describe('remote servers only', () => {
     await expect(page.getByRole('heading', { name: 'This computer isn’t set up' })).toBeVisible()
     await expect(page.getByRole('alert')).toHaveCount(0)
     await expect(page.getByText('Configs and processes')).toHaveCount(0)
+    await page.getByRole('link', { name: /^Settings/ }).click()
+    const connection = page.getByRole('group', { name: 'Connection (This computer)' })
+    await expect(connection).toContainText('Not set up')
+    await expect(connection).not.toContainText('Connecting…')
     expect(errors).toEqual([])
   })
 
@@ -48,6 +52,17 @@ test.describe('remote servers only', () => {
     await page.getByRole('button', { name: 'Trust and connect' }).click()
     await expect(tabs(page).filter({ hasText: NAME })).toHaveAttribute('aria-selected', 'true', { timeout: 20_000 })
     await expect(page.getByRole('link', { name: 'reports.ini', exact: true })).toBeVisible({ timeout: 20_000 })
+    // Settings' connection and Set up are about this computer, from a
+    // server's tab too.
+    await page.getByRole('link', { name: /^Settings/ }).click()
+    await expect(page.getByRole('group', { name: 'Connection (This computer)' })).toContainText('Not set up')
+    // Doctor lists the server as open.
+    await page.getByRole('navigation').getByRole('link', { name: 'Remote servers' }).click()
+    await page.getByRole('link', { name: 'Set up this computer' }).click()
+    await expect(page).toHaveURL(/#\/doctor$/)
+    await expect(page.getByRole('heading', { name: 'Where is your config?' })).toBeVisible({ timeout: 15_000 })
+    await page.getByRole('button', { name: `Show ${NAME}` }).click()
+    await expect(tabs(page).filter({ hasText: NAME })).toHaveAttribute('aria-selected', 'true')
     expect(errors).toEqual([])
   })
 

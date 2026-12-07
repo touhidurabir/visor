@@ -137,8 +137,8 @@ func TestOpenDoctorShowsTheMainWindowThere(t *testing.T) {
 	emit := func(n string) { emitted = append(emitted, n) }
 
 	openDoctor(false, show, emit)
-	if len(shown) != 1 || shown[0] != "#/doctor" || len(emitted) != 0 {
-		t.Fatalf("app: shown %q, emitted %q; want shown [#/doctor], nothing emitted", shown, emitted)
+	if len(shown) != 1 || shown[0] != "#/doctor?local=1" || len(emitted) != 0 {
+		t.Fatalf("app: shown %q, emitted %q; want shown [#/doctor?local=1], nothing emitted", shown, emitted)
 	}
 
 	// The server build has no window, so the open pages go there themselves.
@@ -171,7 +171,7 @@ func TestConnectServer(t *testing.T) {
 		// The server build has no window: the open pages go there themselves.
 		{name: "the server build", id: id, server: true, emitted: "/servers?connect=" + id},
 		// The id goes into the window's address: anything else is left out.
-		{name: "not an id", id: `x"); alert(1)//`, shown: "#/servers"},
+		{name: "not an id", id: `x"); alert(1)//`, shown: "#/servers?connect="},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var shown, emitted []string

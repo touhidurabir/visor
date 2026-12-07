@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import http from 'node:http'
 import { expect, test, type Page } from '@playwright/test'
 import { collectErrors, downConfig, SANDBOX, startVisor, stopSupervisord, words } from './helpers'
 
@@ -89,6 +91,34 @@ test.describe('Doctor', () => {
       expect(errors).toEqual([])
     } finally {
       await visor.stop()
+    }
+  })
+
+  test('first launch, past Open Settings: Connect to a server… still finishes setup; the sidebar doesn’t', async ({ page }) => {
+    // A supervisord that turns every password down.
+    const refuses = http.createServer((_, res) => res.writeHead(401).end())
+    await new Promise<void>((done) => refuses.listen(8788, '127.0.0.1', done))
+    const dir = `${SANDBOX}/doctor-auth-conf`
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(`${dir}/supervisord.conf`, '[inet_http_server]\nport=127.0.0.1:8788\n')
+    const visor = await startVisor('auth', 8787, `${dir}/supervisord.conf`)
+    const onboarded = () => fs.existsSync(`${SANDBOX}/doctor-auth/state/settings.json`)
+    try {
+      await page.goto(visor.url + '/#/')
+      await page.getByRole('button', { name: 'Open Settings' }).click({ timeout: 15_000 })
+      await page.getByRole('navigation').getByRole('link', { name: 'Remote servers' }).click()
+      await expect(page.getByRole('heading', { level: 1, name: 'Remote servers' })).toBeVisible()
+      expect(onboarded()).toBe(false)
+      await page.getByRole('link', { name: 'Doctor' }).click()
+      await page.getByRole('button', { name: 'Connect to a server…' }).click()
+      await expect(page.getByRole('heading', { name: 'This computer isn’t set up' })).toBeVisible({ timeout: 15_000 })
+      await expect(page).toHaveURL(/#\/servers$/)
+      await page.goto(visor.url + '/#/')
+      await page.reload()
+      await expect(page).toHaveURL(/#\/servers$/, { timeout: 15_000 })
+    } finally {
+      await visor.stop()
+      refuses.close()
     }
   })
 
