@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -31,7 +32,7 @@ type OverviewView struct {
 }
 
 // ServerView describes the supervisord connection. Health is "ok",
-// "warning", "error" or "unknown" (before the first poll).
+// "warning", "error" or "unknown" (before the first poll, or not set up).
 type ServerView struct {
 	Name       string
 	Version    string
@@ -40,6 +41,8 @@ type ServerView struct {
 	Reachable  bool
 	Error      string
 	Health     string
+	// NotSetUp: Visor is used with remote servers only (ErrNotSetUp).
+	NotSetUp bool
 }
 
 // StatsView counts processes. Failing is FATAL, BACKOFF and EXITED with an
@@ -278,6 +281,8 @@ func buildOverview(in overviewInput) OverviewView {
 		Configs: []ConfigView{},
 	}
 	switch {
+	case errors.Is(in.err, ErrNotSetUp): // a choice, not a fault: health stays unknown
+		ov.Server.Error, ov.Server.NotSetUp = in.err.Error(), true
 	case in.err != nil:
 		ov.Server.Error = in.err.Error()
 		ov.Server.Health = monitor.HealthError.String()

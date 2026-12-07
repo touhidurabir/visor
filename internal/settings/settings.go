@@ -43,6 +43,10 @@ type Settings struct {
 	CrashLoop     CrashLoopRules `json:"crashLoop"`
 	RetentionDays int            `json:"retentionDays"`
 	Onboarded     bool           `json:"onboarded"`
+	// RemoteOnly: setup was finished with remote servers alone, so Visor
+	// leaves this computer's supervisord alone until it answers (the app's
+	// Runtime asks once per connect and turns this off).
+	RemoteOnly bool `json:"remoteOnly"`
 	// Appearance is the colour theme: AppearanceSystem, Light or Dark.
 	Appearance string `json:"appearance"`
 	// MenuBarCount shows the unread count beside the menu-bar icon.

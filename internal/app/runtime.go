@@ -80,6 +80,14 @@ const (
 	stopSendWait = 2 * time.Second
 )
 
+// ErrNotSetUp is this computer's connection while Visor is used with remote
+// servers only (settings.RemoteOnly) and no supervisord answers here.
+var ErrNotSetUp = errors.New("supervisord isn't set up on this computer")
+
+// localProbeWait is how long a supervisord gets to answer before this
+// computer counts as not set up (it holds up the launch).
+const localProbeWait = 2 * time.Second
+
 // noteNotHere closes the issues of processes that the supervisord Visor
 // switched to does not run.
 const noteNotHere = "not in this supervisord"
@@ -353,7 +361,7 @@ func (r *Runtime) ApplySettings(s settings.Settings, reconnect bool) error {
 	r.mu.Unlock()
 	running := r.started && !r.stopped
 	// This computer's config path and username mean nothing on a server.
-	connChanged := r.opts.Remote == nil && (r.configPathOf(old) != r.configPathOf(s) || old.Username != s.Username)
+	connChanged := r.opts.Remote == nil && (r.configPathOf(old) != r.configPathOf(s) || old.Username != s.Username || old.RemoteOnly != s.RemoteOnly)
 	if !running || (!reconnect && !connChanged) {
 		defer r.life.Unlock()
 		if !running {
@@ -468,7 +476,11 @@ func (r *Runtime) connect() {
 	r.ctx, r.cancel, r.first = ctx, cancel, first
 	r.mu.Unlock()
 
+	remoteOnly := r.opts.Remote == nil && prefs.RemoteOnly
 	fail := func(d config.Discovery, err error) {
+		if remoteOnly {
+			err = ErrNotSetUp
+		}
 		r.mu.Lock()
 		r.d, r.connErr = d, err
 		r.mu.Unlock()
@@ -516,6 +528,24 @@ func (r *Runtime) connect() {
 		copts = append(copts, supervisor.WithBasicAuth(user, pass))
 	}
 	client := supervisor.New(d.Transport, copts...)
+	if remoteOnly {
+		probe, done := context.WithTimeout(ctx, localProbeWait)
+		_, err := client.GetState(probe)
+		done()
+		if err != nil {
+			client.Close()
+			fail(d, err)
+			return
+		}
+		// It answers: this computer is in use from now on.
+		r.mu.Lock()
+		r.prefs.RemoteOnly = false
+		prefs = r.prefs
+		r.mu.Unlock()
+		if err := settings.Save(r.opts.StateDir, prefs); err != nil {
+			log.Printf("visor: %v", err) // the next launch asks again
+		}
+	}
 	inv, _ := config.LoadInventory(d)
 	r.mu.Lock()
 	if r.lastConfig != "" && r.lastConfig != d.ConfigPath {
