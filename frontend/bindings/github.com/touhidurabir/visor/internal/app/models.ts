@@ -9,6 +9,9 @@ import * as config$0 from "../config/models.js";
 import * as doctor$0 from "../doctor/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as fix$0 from "../fix/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as mcp$0 from "../mcp/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -217,18 +220,40 @@ export interface DoctorView {
 
     /**
      * StartCommand is the command that starts supervisord ("" when it isn't
-     * stopped, isn't installed, or has no socket to reach). CanStart: Visor
-     * runs it itself (Start supervisord); false for a config that keeps
-     * supervisord in the foreground (Foreground), which launchd should run.
+     * stopped, isn't installed, or has no socket to reach). Foreground: the
+     * config keeps supervisord in the foreground, so launchd should run it
+     * and Visor doesn't.
      */
     "StartCommand": string;
-    "CanStart": boolean;
     "Foreground": boolean;
 
     /**
-     * StartFailure says why the last Start supervisord didn't work.
+     * Fixes are what Visor can do about the situation, the best one first.
+     * Guide is what stands in the way when it can't.
      */
-    "StartFailure": StartFailure | null;
+    "Fixes": fix$0.Plan[] | null;
+    "Guide": GuideView | null;
+
+    /**
+     * Failure says why the last fix didn't work, or which config mistake
+     * stops supervisord from starting.
+     */
+    "Failure": fix$0.Explanation | null;
+
+    /**
+     * Left are programs that run on without a supervisord, also when all is
+     * well otherwise. LeftKey names this list for StopLeft, and LeftCommand
+     * stops those that aren't this user's ("" when all are).
+     */
+    "Left": LeftView[] | null;
+    "LeftKey": string;
+    "LeftCommand": string;
+
+    /**
+     * Doubled are the supervisords that run this config when there are two
+     * or more ("process 4120, of root").
+     */
+    "Doubled": string[] | null;
 
     /**
      * Linux is the Linux advice (nil on macOS).
@@ -354,6 +379,17 @@ export interface FolderView {
     "Remote": boolean;
     "User": string;
     "ServerReadOnly": boolean;
+}
+
+/**
+ * GuideView is what stands in the way of a fix, and what to do about it.
+ * The page words "homebrew" itself.
+ */
+export interface GuideView {
+    "ID": fix$0.Guide;
+    "Title": string;
+    "Text": string;
+    "Commands": string;
 }
 
 /**
@@ -531,6 +567,17 @@ export interface LastErrorView {
     "ExitStatus": number;
     "StderrTail": string;
     "StderrLog": string;
+}
+
+/**
+ * LeftView is a program that runs on without a supervisord.
+ */
+export interface LeftView {
+    "Program": string;
+    "PID": number;
+    "Command": string;
+    "Mine": boolean;
+    "Owner": string;
 }
 
 /**
@@ -967,6 +1014,20 @@ export interface ReportView {
 }
 
 /**
+ * RunningView is a fix in progress, for a window that opens halfway. Plan
+ * is nil when none runs.
+ */
+export interface RunningView {
+    "Plan": fix$0.Plan | null;
+
+    /**
+     * per step: "", "run", "done" or "failed"
+     */
+    "States": string[] | null;
+    "Output": string;
+}
+
+/**
  * SavedServerView is a saved server for the list and the form: which
  * secrets are saved (never the secrets) and whether its tab is open.
  */
@@ -1080,18 +1141,6 @@ export interface SettingsView {
      * be cleared.
      */
     "Warning": string;
-}
-
-/**
- * StartFailure is what Visor knows when supervisord didn't start: the
- * command, what it printed, and the end of supervisord's own log.
- */
-export interface StartFailure {
-    "Command": string;
-    "Output": string;
-    "Error": string;
-    "LogPath": string;
-    "Log": string;
 }
 
 /**

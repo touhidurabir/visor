@@ -1,14 +1,14 @@
 // Doctor's words (board 1 · First launch / setup): the headline and lede
 // for each situation, the lens text, and the commands it suggests. The view
 // (views/Doctor.vue) only lays them out.
-import type { DoctorView } from '../../bindings/github.com/touhidurabir/visor/internal/app'
+import type { DoctorView, LeftView } from '../../bindings/github.com/touhidurabir/visor/internal/app'
 
 export type Situation = 'ready' | 'noconf' | 'nosup' | 'down' | 'denied' | 'auth' | 'notwritable'
 
 const copy: Record<Situation, [headline: string, lede: string]> = {
   ready: ['Your Mac is ready', 'Visor found supervisord and everything it runs. From here you can start, stop and watch every process.'],
   noconf: ['Where is your config?', 'supervisord is installed, but its config file is not in any of the usual places. Point Visor to it once and it will remember.'],
-  nosup: ['supervisord isn’t installed yet', 'To manage this Mac, Visor needs supervisord on it. Homebrew installs it in about a minute.'],
+  nosup: ['supervisord isn’t installed yet', 'To manage this Mac, Visor needs supervisord on it. Visor can set it up for you.'],
   down: ['supervisord isn’t running', 'Everything is in place, but supervisord itself is stopped, so there is nothing to connect to yet.'],
   denied: ['supervisord won’t let Visor in', 'supervisord is running, but its socket belongs to root, so your user can’t connect to it. This usually means it was started with sudo.'],
   auth: ['supervisord wants a password', 'supervisord is running, but it turned down the username and password Visor used. Enter the ones from your supervisord.conf in Settings, then check again.'],
@@ -68,20 +68,20 @@ export function installCommandsFor(v: Pick<DoctorView, 'Linux'> | null): string[
 }
 export const startCommand = 'brew services start supervisor'
 
-/** What usually stops supervisord from starting, shown under its output. */
-export const startTips = [
-  'A config mistake: supervisord names the file and line it can’t use, above.',
-  'Another supervisord already uses the socket or port: stop that one, or check with Check again whether it’s the one you want.',
-  'It was started with sudo before: see “supervisord runs as root?” below.',
-]
-
-/** startTips for this OS: on Linux the last one is about the system service. */
-export function startTipsFor(mac: boolean): string[] {
-  if (mac) return startTips
-  return [
-    ...startTips.slice(0, 2),
-    'The system’s supervisord (sudo systemctl status supervisor or supervisord) already uses that socket: stop it, or point Visor at its config.',
-  ]
+/**
+ * Programs left running, one row per program and owner: "3 copies, process
+ * 11350, 36205, 69782".
+ */
+export function groupLeft(left: LeftView[]): { name: string; detail: string }[] {
+  const by = new Map<string, LeftView[]>()
+  for (const l of left) {
+    const k = `${l.Program}\n${l.Mine ? '' : l.Owner}`
+    by.set(k, [...(by.get(k) ?? []), l])
+  }
+  return [...by.values()].map((ls) => ({
+    name: ls[0].Program,
+    detail: `${ls.length > 1 ? `${ls.length} copies, ` : ''}process ${ls.map((l) => l.PID).join(', ')}${ls[0].Mine ? '' : `, of ${ls[0].Owner}`}`,
+  }))
 }
 
 /** The command that creates a config folder that isn't there yet. */

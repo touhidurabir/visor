@@ -1,0 +1,527 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"golang.org/x/sys/unix"
+
+	"github.com/touhidurabir/visor/internal/doctor"
+	"github.com/touhidurabir/visor/internal/fix"
+	"github.com/touhidurabir/visor/internal/platform"
+	"github.com/touhidurabir/visor/internal/procs"
+)
+
+// EventFix carries the progress of the running fix (fix.Progress).
+const EventFix = "visor:fix"
+
+func init() { application.RegisterEvent[fix.Progress](EventFix) }
+
+var (
+	// ErrFixRunning: one fix at a time on this computer.
+	ErrFixRunning = errors.New("Visor is already working on this") //nolint:staticcheck // shown as a sentence
+	// ErrFixChanged: what the person was shown isn't what would run now.
+	ErrFixChanged = errors.New("something changed. Look again before you start")
+)
+
+// fixHost is what the fixes ask this computer, so tests never reach the
+// real Homebrew, launchd or process list.
+type fixHost struct {
+	mac, arm        bool
+	prefix          string                     // this Mac's Homebrew folder; "" means the chip's usual one
+	brewAt          func(prefix string) string // a Homebrew's brew, or ""
+	devTools        func() bool
+	installDevTools func() error
+	loaded          func(context.Context) bool
+	procs           func(context.Context) ([]procs.Proc, error)
+	check           func(ctx context.Context, supervisord, conf string) (out string, ok, ran bool)
+}
+
+func realFixHost() fixHost {
+	h := fixHost{
+		mac: platform.Current() == platform.Darwin, arm: fix.AppleSilicon(),
+		brewAt: func(prefix string) string {
+			p, err := platform.LookPath(filepath.Join(prefix, "bin", "brew"), nil)
+			if err != nil {
+				return ""
+			}
+			return p
+		},
+		devTools: fix.DevTools, installDevTools: fix.InstallDevTools, loaded: fix.Loaded,
+		procs: procs.List, check: fix.CheckConfig,
+	}
+	return testFixHost(h)
+}
+
+// brew is the Homebrew that belongs to this Mac's chip.
+func (h fixHost) brew() fix.Brew {
+	prefix := h.prefix
+	if prefix == "" {
+		if prefix = "/usr/local"; h.arm {
+			prefix = "/opt/homebrew"
+		}
+	}
+	return fix.Brew{Prefix: prefix, Bin: h.brewAt(prefix)}
+}
+
+// brews are the Homebrews a config can come from: on Apple Silicon there
+// may also be an Intel one.
+func (h fixHost) brews() []fix.Brew {
+	if !h.mac {
+		return nil
+	}
+	out := []fix.Brew{h.brew()}
+	if h.prefix == "" && h.arm {
+		out = append(out, fix.Brew{Prefix: "/usr/local", Bin: h.brewAt("/usr/local")})
+	}
+	return out
+}
+
+// LeftView is a program that runs on without a supervisord.
+type LeftView struct {
+	Program string
+	PID     int
+	Command string
+	Mine    bool
+	Owner   string
+}
+
+// GuideView is what stands in the way of a fix, and what to do about it.
+// The page words "homebrew" itself.
+type GuideView struct {
+	ID       fix.Guide
+	Title    string
+	Text     string
+	Commands string
+}
+
+// fixRun is the fix that runs now.
+type fixRun struct {
+	cancel context.CancelFunc
+	mu     sync.Mutex
+	plan   *fix.Plan
+	states []string
+	lines  []string
+}
+
+// RunningView is a fix in progress, for a window that opens halfway. Plan
+// is nil when none runs.
+type RunningView struct {
+	Plan   *fix.Plan
+	States []string // per step: "", "run", "done" or "failed"
+	Output string
+}
+
+// begin takes the one place for a fix. It returns ErrFixRunning when it is
+// taken.
+func (s *DoctorService) begin() (context.Context, *fixRun, func(), error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running != nil {
+		return nil, nil, nil, ErrFixRunning
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &fixRun{cancel: cancel}
+	s.running = r
+	return ctx, r, func() {
+		cancel()
+		s.mu.Lock()
+		s.running = nil
+		s.mu.Unlock()
+	}, nil
+}
+
+// shownLines is how many lines of output a window that opens halfway gets.
+const shownLines = 200
+
+func (r *fixRun) note(p fix.Progress) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.states[p.Step] = p.State
+	if p.Output != "" {
+		r.lines = append(r.lines, strings.Split(p.Output, "\n")...)
+		if len(r.lines) > shownLines {
+			r.lines = slices.Clone(r.lines[len(r.lines)-shownLines:])
+		}
+	}
+}
+
+// Running is the fix that runs now.
+func (s *DoctorService) Running() RunningView {
+	s.mu.Lock()
+	r := s.running
+	s.mu.Unlock()
+	if r == nil {
+		return RunningView{}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return RunningView{Plan: r.plan, States: slices.Clone(r.states), Output: strings.Join(r.lines, "\n")}
+}
+
+// CancelFix stops the running fix. A step that runs as the administrator
+// can't be stopped and goes on.
+func (s *DoctorService) CancelFix() {
+	s.mu.Lock()
+	r := s.running
+	s.mu.Unlock()
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	admin := false
+	for i, st := range r.states {
+		admin = admin || st == "run" && r.plan.Steps[i].Admin
+	}
+	r.mu.Unlock()
+	if !admin {
+		r.cancel()
+	}
+}
+
+// diagnose is the checks for an AI tool: no fix, no key, no process list.
+func (s *DoctorService) diagnose() DoctorView { return s.check().view }
+
+// look runs the checks, looks at the processes, and adds to the view what
+// Visor can do.
+func (s *DoctorService) look() checked {
+	c := s.check()
+	s.addProcesses(&c)
+	plans, guide, failure := s.plans(c)
+	c.view.Fixes, c.view.Guide, c.view.Failure = plans, guide, failure
+	return c
+}
+
+// confPath is the config a supervisord here would run: the one found, or
+// the one Homebrew's install will make.
+func (s *DoctorService) confPath(c checked) string {
+	if c.d.ConfigPath != "" {
+		return c.d.ConfigPath
+	}
+	if s.settings.envPath != "" {
+		return s.settings.envPath
+	}
+	if s.fixes.mac {
+		return filepath.Join(s.fixes.brew().Prefix, "etc", "supervisord.conf")
+	}
+	return ""
+}
+
+func (s *DoctorService) addProcesses(c *checked) {
+	conf := s.confPath(*c)
+	if conf == "" {
+		return
+	}
+	ps, err := s.fixes.procs(context.Background())
+	if err != nil {
+		return
+	}
+	c.alive = procs.Using(ps, conf, procs.Cwd)
+	c.left = procs.LeftRunning(ps, procs.Programs(c.inv), procs.Cwd)
+	for _, l := range c.left {
+		c.view.Left = append(c.view.Left, LeftView{Program: l.Program, PID: l.PID, Command: l.Command, Mine: l.Mine, Owner: fix.UserName(l.UID)})
+	}
+	c.view.LeftKey = leftKey(c.left)
+	if others := slices.DeleteFunc(slices.Clone(c.left), func(l procs.Left) bool { return l.Mine }); len(others) > 0 {
+		c.view.LeftCommand = killCommand(others, func(l procs.Left) (int, bool) { return l.PID, l.Mine })
+	}
+	if len(c.alive) > 1 {
+		for _, a := range c.alive {
+			c.view.Doubled = append(c.view.Doubled, fmt.Sprintf("process %d, of %s", a.PID, fix.UserName(a.UID)))
+		}
+	}
+}
+
+func leftKey(left []procs.Left) string {
+	if len(left) == 0 {
+		return ""
+	}
+	h := sha256.New()
+	for _, l := range left {
+		_, _ = fmt.Fprintf(h, "%d %s\n", l.PID, l.Command)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// plans are the fixes for c, or what stands in their way.
+func (s *DoctorService) plans(c checked) ([]fix.Plan, *GuideView, *fix.Explanation) {
+	ctx := context.Background()
+	sit := c.report.Situation
+	if sit == doctor.Ready || sit == doctor.NoConf || sit == doctor.Auth || sit == doctor.Denied {
+		return nil, nil, nil
+	}
+	if !s.fixes.mac && (c.view.Linux == nil || c.view.Linux.SystemService || sit != doctor.Down) {
+		return nil, nil, nil
+	}
+	home, _ := os.UserHomeDir()
+	f := fix.MacFacts{
+		Situation: sit, NoBrew: !s.fixes.mac, Arm: s.fixes.arm,
+		Supervisord: c.bin, D: c.d, Home: home,
+		IncludeDir: c.report.IncludeDir, Alive: c.alive, Left: c.left,
+	}
+	f.IncludeMissing = c.report.IncludeMissing
+	f.CanCreate = f.IncludeMissing && fix.CanCreate(f.IncludeDir)
+	if s.fixes.mac {
+		f.Brew, f.Brews = s.fixes.brew(), s.fixes.brews()
+		f.BrewWritable = f.Brew.Bin != "" && platform.DirWritable(f.Brew.Prefix+"/bin")
+		if sit == doctor.NoSup {
+			f.DevTools = s.fixes.arm || s.fixes.devTools()
+		}
+	}
+	if sit == doctor.Down {
+		f.Loaded = s.fixes.mac && s.fixes.loaded(ctx)
+		f.Aside = fix.Aside(c.d, c.inv)
+		f.Check = s.configMistake(ctx, c)
+		if len(c.alive) > 0 {
+			f.Started, _ = procs.StartTime(ctx, c.alive[0].PID)
+		}
+	}
+	plan, guide := fix.PlanMac(f)
+	if guide == fix.GuideConfig {
+		e := fix.Explain(fix.Failure{Fix: fix.Start, ConfigCheck: f.Check, Facts: fix.Facts{Config: c.d.ConfigPath}})
+		e.What = "Visor checked your configs, and supervisord can’t start with them."
+		return nil, nil, &e
+	}
+	if guide != "" {
+		return nil, guideView(guide, c, f.Brew), nil
+	}
+	if plan.ID == "" {
+		return nil, nil, nil
+	}
+	return []fix.Plan{plan}, nil, nil
+}
+
+// configMistake is what supervisord's own parser says is wrong with the
+// config, "" when nothing is or it can't be asked.
+func (s *DoctorService) configMistake(ctx context.Context, c checked) string {
+	if c.bin == "" || c.d.ConfigPath == "" {
+		return ""
+	}
+	if out, ok, ran := s.fixes.check(ctx, c.bin, c.d.ConfigPath); ran && !ok {
+		return out
+	}
+	return ""
+}
+
+func guideView(g fix.Guide, c checked, brew fix.Brew) *GuideView {
+	v := &GuideView{ID: g}
+	switch g {
+	case fix.GuideHomebrewOwner:
+		owner := brewOwner(brew.Prefix)
+		v.Title = "Homebrew isn’t yours to use"
+		v.Text = "Visor installs supervisord with Homebrew, and Homebrew on this Mac belongs to " + owner + ". Ask " + owner + " to install supervisor, or to open Visor themselves."
+		v.Commands = "brew install supervisor"
+	case fix.GuideDevTools:
+		v.Title = "First, Apple’s developer tools"
+		v.Text = "On an Intel Mac, Homebrew builds supervisord and Python itself. For that it needs Apple’s developer tools, which are free. Apple’s own installer opens and asks what it needs."
+		v.Commands = "xcode-select --install"
+	case fix.GuideAliveOther:
+		v.Title = "A supervisord already runs with this config"
+		var who []string
+		for _, a := range c.alive {
+			who = append(who, fmt.Sprintf("process %d, of %s", a.PID, fix.UserName(a.UID)))
+		}
+		v.Text = "Visor can’t reach it (" + strings.Join(who, "; ") + "), and it won’t start a second one: every program would run twice. Stop that one first, then check again."
+		v.Commands = killCommand(c.alive, func(a procs.Supervisord) (int, bool) { return a.PID, a.UID == os.Getuid() })
+	case fix.GuideLeftOther:
+		v.Title = "Programs are still running from before"
+		v.Text = "An earlier supervisord was stopped, but these weren’t, and they aren’t yours to stop. Starting supervisord now would run them twice. Stop them first, then check again."
+		v.Commands = killCommand(c.left, func(l procs.Left) (int, bool) { return l.PID, l.Mine })
+	}
+	return v
+}
+
+func killCommand[T any](ps []T, of func(T) (pid int, mine bool)) string {
+	cmd, sudo := "kill", ""
+	for _, p := range ps {
+		pid, mine := of(p)
+		if !mine {
+			sudo = "sudo "
+		}
+		cmd += " " + strconv.Itoa(pid)
+	}
+	return sudo + cmd
+}
+
+func brewOwner(prefix string) string {
+	if fi, err := os.Stat(filepath.Join(prefix, "bin")); err == nil {
+		if o := ownerName(fi); o != "" {
+			return o
+		}
+	}
+	return "another user"
+}
+
+// Fix runs the fix with this id. key is the Key of the plan the person was
+// shown: another plan never runs. It returns when the fix has ended, with
+// the checks after it; view.Failure says why it didn't work.
+func (s *DoctorService) Fix(id, key string) (DoctorView, error) {
+	ctx, run, end, err := s.begin()
+	if err != nil {
+		return DoctorView{}, err
+	}
+	defer end()
+	before := s.look()
+	i := slices.IndexFunc(before.view.Fixes, func(p fix.Plan) bool { return string(p.ID) == id && p.Key == key })
+	if i < 0 || key == "" {
+		return before.view, ErrFixChanged
+	}
+	plan := before.view.Fixes[i]
+	// A window that opened halfway didn't start this fix: tell it, too.
+	defer func() { s.emit(EventFix, fix.Progress{Fix: plan.ID, State: "end"}) }()
+	run.mu.Lock()
+	run.plan, run.states = &plan, make([]string, len(plan.Steps))
+	run.mu.Unlock()
+
+	mark := doctor.LogSize(before.d.LogFile) // the explanation shows only what this fix writes
+	done := func() {}
+	res := fix.Run(ctx, plan, platform.LoginPATH(), func(p fix.Progress) {
+		if p.State == "run" && p.Output == "" {
+			// Visor does this: "supervisord is back" isn't somebody else's
+			// doing. Per step, because an install can take an hour.
+			done()
+			done = s.rt.recordAct(expectation{daemon: true}, minRestartGrace)
+		}
+		run.note(p)
+		s.emit(EventFix, p)
+	})
+	defer func() { done() }()
+	if ctx.Err() != nil {
+		return s.look().view, nil // cancelled: the person knows
+	}
+	if res.Err == nil {
+		for deadline := time.Now().Add(s.startWait); !worked(plan.ID, s.check().view) && time.Now().Before(deadline); {
+			time.Sleep(300 * time.Millisecond)
+		}
+	}
+	after := s.look()
+	if worked(plan.ID, after.view) {
+		_ = s.rt.Reconnect() // the dashboard picks it up now, not at the next poll
+		return after.view, nil
+	}
+	e := fix.Explain(s.failure(plan, res, before, after, mark))
+	after.view.Failure = &e
+	return after.view, nil
+}
+
+// worked reports whether the checks say the fix did its job. An exit code
+// doesn't: brew services start succeeds when supervisord dies straight
+// after.
+func worked(id fix.ID, v DoctorView) bool {
+	switch id {
+	case fix.Folder:
+		return !v.IncludeMissing
+	}
+	return v.Situation != string(doctor.Down) && v.Situation != string(doctor.NoSup) && v.Situation != string(doctor.NoConf)
+}
+
+// failure gathers what can explain why plan didn't work.
+func (s *DoctorService) failure(plan fix.Plan, res fix.Result, before, after checked, mark int64) fix.Failure {
+	f := fix.Failure{Fix: plan.ID, Step: res.Step, Err: res.Err, Output: res.Output,
+		Facts: fix.Facts{Config: after.d.ConfigPath, Others: after.alive, BrewOwner: brewOwner(s.fixes.brew().Prefix)}}
+	logFile := after.d.LogFile
+	if logFile != before.d.LogFile {
+		mark = 0
+	}
+	f.Log = doctor.LogSince(logFile, mark, 20)
+	f.ConfigCheck = s.configMistake(context.Background(), after)
+	var st unix.Statfs_t
+	if unix.Statfs(filepath.Dir(s.confPath(after)), &st) == nil {
+		f.Facts.DiskFree = uint64(st.Bavail) * uint64(st.Bsize) //nolint:gosec // sizes are never negative
+	}
+	return f
+}
+
+// stopLeftWait is how long programs get to stop before Visor says which are
+// still there. It never kills them.
+const stopLeftWait = 30 * time.Second
+
+// StopLeft stops this user's programs that run on without a supervisord.
+// key is the LeftKey of the list the person was shown.
+func (s *DoctorService) StopLeft(key string) (DoctorView, error) {
+	ctx, _, end, err := s.begin()
+	if err != nil {
+		return DoctorView{}, err
+	}
+	defer end()
+	c := s.look()
+	if key == "" || key != c.view.LeftKey {
+		return c.view, ErrFixChanged
+	}
+	mine := slices.DeleteFunc(slices.Clone(c.left), func(l procs.Left) bool { return !l.Mine })
+	if _, err := procs.Stop(ctx, mine, stopLeftWait); err != nil && ctx.Err() == nil {
+		return s.look().view, err
+	}
+	return s.look().view, nil
+}
+
+// OpenGuide opens what a guide's button is for: Homebrew's page, or Apple's
+// installer for its developer tools. The page can't choose an address.
+func (s *DoctorService) OpenGuide(name string) error {
+	switch name {
+	case "homebrew":
+		return s.openURL("https://brew.sh")
+	case "devtools":
+		return s.fixes.installDevTools()
+	}
+	return errors.New("no such guide")
+}
+
+func openInBrowser(url string) error {
+	if a := application.Get(); a != nil {
+		return a.Browser.OpenURL(url)
+	}
+	return nil
+}
+
+// QuitGuard is Wails' ShouldQuit: while a fix runs, it asks first.
+func QuitGuard(s *DoctorService) func() bool {
+	return quitGuard(func() bool { return s.Running().Plan != nil }, askQuit, func() { application.Get().Quit() })
+}
+
+// quitGuard can't wait for the answer, because Wails calls it on the main
+// thread: it says no, and "Quit anyway" quits again.
+func quitGuard(busy func() bool, ask func(answer func(quit bool)), quit func()) func() bool {
+	var mu sync.Mutex
+	anyway, asking := false, false
+	return func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if anyway || !busy() {
+			return true
+		}
+		if !asking {
+			asking = true
+			go ask(func(yes bool) {
+				mu.Lock()
+				asking, anyway = false, yes
+				mu.Unlock()
+				if yes {
+					quit()
+				}
+			})
+		}
+		return false
+	}
+}
+
+func askQuit(answer func(quit bool)) {
+	d := application.Get().Dialog.Question().SetTitle("Visor is still working").
+		SetMessage("If you quit now, what it started may stop halfway.")
+	keep := d.AddButton("Keep working").OnClick(func() { answer(false) })
+	d.AddButton("Quit anyway").OnClick(func() { answer(true) })
+	d.SetDefaultButton(keep)
+	d.SetCancelButton(keep)
+	d.Show()
+}

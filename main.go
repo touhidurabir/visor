@@ -136,6 +136,8 @@ func main() {
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
+		// While a fix from Doctor runs, quitting asks first.
+		ShouldQuit: app.QuitGuard(doctorService),
 		// One Visor per user: a second launch hands over to this one.
 		SingleInstance: app.SingleInstance(platform.Installed(), shell),
 		Mac: application.MacOptions{

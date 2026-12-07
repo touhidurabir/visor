@@ -34,7 +34,7 @@ func (b *mcpBackend) Target(_ context.Context, m mcp.Machine) (mcp.Target, error
 			if o.Doctor == nil {
 				return nil, errors.New("Doctor isn't available in this build") //nolint:staticcheck // shown as a sentence
 			}
-			return o.Doctor.Run(), nil
+			return o.Doctor.diagnose(), nil
 		}
 		return &tabTarget{t: o.Hub.Local(), name: m.Name, diagnose: diag, env: env}, nil
 	}

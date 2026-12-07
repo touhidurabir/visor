@@ -24,7 +24,7 @@ type Plan struct {
 	Badge               string
 	Steps               []Step
 	Warnings            []string
-	Left                []procs.Left // programs left running that a start would double
+	Left                []procs.Left `json:"-"` // programs left running that a start would double
 	Commands            string
 	Key                 string // a hash of everything the plan does
 

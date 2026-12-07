@@ -4,7 +4,7 @@
 /**
  * DoctorService runs Doctor's checks (internal/doctor) against this Mac,
  * saves a config the person points it to, and finishes first-run setup.
- * It never runs sudo and writes nothing but Visor's own settings.
+ * A fix runs only when the person clicks it (Fix).
  * @module
  */
 
@@ -15,6 +15,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * CancelFix stops the running fix. A step that runs as the administrator
+ * can't be stopped and goes on.
+ */
+export function CancelFix(): $CancellablePromise<void> {
+    return $Call.ByID(3978712211);
+}
 
 /**
  * Finish records that first-run setup is done, with the notification
@@ -35,6 +43,23 @@ export function FinishRemote(): $CancellablePromise<void> {
 }
 
 /**
+ * Fix runs the fix with this id. key is the Key of the plan the person was
+ * shown: another plan never runs. It returns when the fix has ended, with
+ * the checks after it; view.Failure says why it didn't work.
+ */
+export function Fix(id: string, key: string): $CancellablePromise<$models.DoctorView> {
+    return $Call.ByID(1606025133, id, key);
+}
+
+/**
+ * OpenGuide opens what a guide's button is for: Homebrew's page, or Apple's
+ * installer for its developer tools. The page can't choose an address.
+ */
+export function OpenGuide(name: string): $CancellablePromise<void> {
+    return $Call.ByID(1159422258, name);
+}
+
+/**
  * Run runs the checks now. When Visor is used with remote servers only and
  * supervisord turns out to answer, this computer is in use from now on.
  */
@@ -43,13 +68,18 @@ export function Run(): $CancellablePromise<$models.DoctorView> {
 }
 
 /**
- * StartSupervisord starts a stopped supervisord as this user (never sudo)
- * and runs the checks again once it answers. When it doesn't start, the
- * view's StartFailure says what the command printed and shows the end of
- * supervisord's log.
+ * Running is the fix that runs now.
  */
-export function StartSupervisord(): $CancellablePromise<$models.DoctorView> {
-    return $Call.ByID(802483232);
+export function Running(): $CancellablePromise<$models.RunningView> {
+    return $Call.ByID(3786362665);
+}
+
+/**
+ * StopLeft stops this user's programs that run on without a supervisord.
+ * key is the LeftKey of the list the person was shown.
+ */
+export function StopLeft(key: string): $CancellablePromise<$models.DoctorView> {
+    return $Call.ByID(657305647, key);
 }
 
 /**

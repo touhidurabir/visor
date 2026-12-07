@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Status, Step } from '../../bindings/github.com/touhidurabir/visor/internal/doctor'
-import { installCommandsFor, lensText, mkdirCommand, offersServers, reportLens, reportLook, rootFixes, situationCopy, startTipsFor, stepLook } from './doctor'
+import { groupLeft, installCommandsFor, lensText, mkdirCommand, offersServers, reportLens, reportLook, rootFixes, situationCopy, stepLook } from './doctor'
 
 const step = (s: string): Step => ({ ID: '', Title: '', Detail: '', Status: s as Status })
 
@@ -21,7 +21,7 @@ describe('situationCopy', () => {
 
 describe('not installed', () => {
   it('needs supervisord to manage this computer, not to use Visor', () => {
-    expect(situationCopy('nosup', true).lede).toBe('To manage this Mac, Visor needs supervisord on it. Homebrew installs it in about a minute.')
+    expect(situationCopy('nosup', true).lede).toBe('To manage this Mac, Visor needs supervisord on it. Visor can set it up for you.')
     expect(situationCopy('nosup', false).lede).toBe('To manage this computer, Visor needs supervisord on it. Your package manager installs it in about a minute.')
   })
 })
@@ -53,10 +53,14 @@ describe('commands', () => {
   })
 })
 
-describe('startTipsFor', () => {
-  it('never says to delete a socket: the one in use looks the same', () => {
-    for (const mac of [true, false]) expect(startTipsFor(mac).join(' ')).not.toMatch(/delete/i)
-    expect(startTipsFor(false).at(-1)).toMatch(/system’s supervisord/)
+describe('groupLeft', () => {
+  const l = (Program: string, PID: number, Owner = 'penny', Mine = true) => ({ Program, PID, Owner, Mine, Command: '' })
+  it('names each program once, with its copies and whose they are', () => {
+    expect(groupLeft([l('web', 5), l('web', 7), l('cron', 8), l('web', 9, 'root', false)])).toEqual([
+      { name: 'web', detail: '2 copies, process 5, 7' },
+      { name: 'cron', detail: 'process 8' },
+      { name: 'web', detail: 'process 9, of root' },
+    ])
   })
 })
 

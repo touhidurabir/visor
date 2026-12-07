@@ -47,13 +47,13 @@ func SystemConfig(conf string) bool {
 }
 
 // PlanSystemStart is the start for a stopped supervisord whose config is
-// the system's: a systemctl command, shown and never run (it needs sudo).
-// ok is false for any other config, which PlanStart handles.
-func PlanSystemStart(d config.Discovery, f platform.Family) (StartPlan, bool) {
+// the system's: a systemctl command, as a person would type it. ok is false
+// for any other config, which internal/fix starts.
+func PlanSystemStart(d config.Discovery, f platform.Family) (command string, ok bool) {
 	if !SystemConfig(d.ConfigPath) {
-		return StartPlan{}, false
+		return "", false
 	}
-	return StartPlan{Command: "sudo systemctl enable --now " + PackagesFor(f).Service}, true
+	return "sudo systemctl enable --now " + PackagesFor(f).Service, true
 }
 
 // SocketFacts are what the root-socket fix depends on.

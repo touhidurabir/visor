@@ -40,7 +40,7 @@ func TestPlanSystemStart(t *testing.T) {
 		{"/etcetera/supervisord.conf", platform.FamilyDebian, "", false},
 	} {
 		p, ok := PlanSystemStart(config.Discovery{ConfigPath: c.conf}, c.family)
-		if ok != c.system || p.Command != c.want || p.Name != "" {
+		if ok != c.system || p != c.want {
 			t.Errorf("%s: %+v, %v", c.conf, p, ok)
 		}
 	}

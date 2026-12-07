@@ -27,7 +27,8 @@ type Cmd struct {
 }
 
 // Progress is what a running fix says: which step, how it goes ("run",
-// "done" or "failed"), and its newest output.
+// "done" or "failed"), and its newest output. "end" is the last one, after
+// the checks have run again.
 type Progress struct {
 	Fix    ID
 	Step   int

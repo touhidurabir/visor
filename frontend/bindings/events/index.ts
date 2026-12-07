@@ -19,6 +19,11 @@ export const VisorActivity = "visor:activity";
 export const VisorFilesDropped = "visor:files-dropped";
 
 /**
+ * Name of the custom event "visor:fix".
+ */
+export const VisorFix = "visor:fix";
+
+/**
  * Name of the custom event "visor:issue-opened".
  */
 export const VisorIssueOpened = "visor:issue-opened";
